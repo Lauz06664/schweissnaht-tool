@@ -2,7 +2,7 @@
 
 Lisp-Dialog für Creo Elements/Direct Modeling, der Kehlnähte als eigene 3D-Teile erzeugt.
 
-Aktuelle Version: **V3** ([Schweissnaht_V3_001.lsp](Schweissnaht_V3_001.lsp)), von Grund auf neu geschrieben. Sie ist außerhalb von Creo mit nachgebildeten Creo-Funktionen getestet, aber noch nicht in Creo selbst.
+Aktuelle Version: **V3_002** ([Schweissnaht.lsp](Schweissnaht.lsp)). V3_001 läuft in Creo. Die Änderungen seitdem sind bisher nur außerhalb von Creo mit nachgebildeten Creo-Funktionen getestet.
 
 ## Bedienung
 
@@ -19,6 +19,8 @@ Grundfläche und Flächen dürfen eben oder gebogen sein und beliebig im Raum li
 ## Was das Tool macht
 
 - **Verbundene Naht:** Treffen sich die Nähte mehrerer Flächen, entsteht ein durchgehendes Teil. Außenecken laufen als Kreisbogen um die Ecke (bei 90° ein Viertelkreis), Innenecken werden auf Gehrung verbunden.
+- **Bündige Enden:** Läuft die Kante der Platte oder des Blechs schräg zur Naht, schließt die Naht bündig mit dieser Kante ab.
+- **Gebogene Bleche:** Ist die Naht in der Innenecke größer als der Biegeradius, wird die Rundung voll ausgefüllt.
 - **Schräge Teile:** Der Winkel zwischen den Flächen darf 25° bis 155° betragen. Das Profil passt sich an.
 - **Kleiner Spalt:** Ein Spalt bis 0,8 · a (mindestens 0,2 mm, höchstens 3 mm) wird überbrückt.
 - **Zu wenig Platz:** Ist ein Blech dünner als der Schenkel, wird die Naht kleiner ausgeführt und das Tool meldet das.
@@ -34,11 +36,16 @@ Grundfläche und Flächen dürfen eben oder gebogen sein und beliebig im Raum li
 ## Installation
 
 1. Repository mit `git clone` holen.
-2. `Schweissnaht_V3_001.lsp` in Creo Elements/Direct Modeling laden.
+2. `Schweissnaht.lsp` in Creo Elements/Direct Modeling laden.
 3. Den Dialog „Schweissnaht“ über die Toolbox öffnen.
+
+## Änderungen
+
+- **V3_002:** Nahtenden an schrägen Kanten stehen nicht mehr über und lassen kein Loch. Kleine Biegeradien führen nicht mehr zu einem fehlenden Nahtstück in der Ecke.
+- **V3_001:** Von Grund auf neu geschrieben, Dialog mit drei Eingaben.
 
 ## Hinweise
 
 - Die erzeugten Nähte bitte kontrollieren. Das Tool ersetzt keinen Festigkeitsnachweis.
-- [V2_007](Schweissnaht_V2_007.lsp) und [V2_008](Schweissnaht_V2_008.lsp) bleiben zum Vergleich erhalten. Alle Versionen verwenden denselben Dialognamen, es gilt die zuletzt geladene.
+- Im Repository liegt immer nur die aktuelle Version. Frühere Versionen stehen in der [Commit-Historie](https://github.com/Lauz06664/schweissnaht-tool/commits/main).
 - Die Dateien sind im Original in UTF-16 gespeichert. `git clone` stellt dieses Format wieder her, ein Einzeldownload über die GitHub-Webseite liefert dagegen UTF-8.
