@@ -1,49 +1,44 @@
 # Schweissnaht-Tool
 
-Lisp-Dialog für Creo Elements/Direct Modeling, der Schweißnähte als eigene 3D-Teile erzeugt.
+Lisp-Dialog für Creo Elements/Direct Modeling, der Kehlnähte als eigene 3D-Teile erzeugt.
 
-Aktuelle Version: **V2_008** ([Schweissnaht_V2_008.lsp](Schweissnaht_V2_008.lsp)). Sie ist außerhalb von Creo mit nachgebildeten Creo-Funktionen getestet, aber noch nicht in Creo selbst. Die Vorgängerversion [V2_007](Schweissnaht_V2_007.lsp) bleibt zum Vergleich erhalten.
+Aktuelle Version: **V3** ([Schweissnaht_V3_001.lsp](Schweissnaht_V3_001.lsp)), von Grund auf neu geschrieben. Sie ist außerhalb von Creo mit nachgebildeten Creo-Funktionen getestet, aber noch nicht in Creo selbst.
 
-## Auswahlmethoden
+## Bedienung
 
-| Methode | Auswahl |
+Der Dialog hat drei Eingaben:
+
+| Eingabe | Bedeutung |
 |---|---|
-| Anfang / Ende | Zwei Punkte |
-| Kanten | Eine oder mehrere 3D-Kanten: Geraden, Kreisbögen, Vollkreise |
-| Flaeche - Flaeche (Voreinstellung) | Eine Grundfläche und eine oder mehrere Gegenflächen, eben oder zylindrisch |
+| Nahtdicke a | a-Maß der Kehlnaht, Voreinstellung 3,0 mm |
+| Grundflaeche | Die Fläche, auf die geschweißt wird |
+| Flaechen | Eine oder mehrere Flächen, die mit der Grundfläche verschweißt werden |
 
-## Einstellungen
+Grundfläche und Flächen dürfen eben oder gebogen sein und beliebig im Raum liegen.
 
-| Einstellung | Voreinstellung |
-|---|---|
-| a-Mass | 3,0 mm |
-| a-Mass reduzieren, falls noetig | aus |
-| Mindest-a [% vom Soll] | 50 |
-| Suchtoleranz | 0,1 mm |
-| Max. Montagespalt | 2,0 mm |
-| Max. Berechnungszeit | 60 s |
-| Kollisionsanalyse | aus |
-| Debug Ausgabe | aus |
+## Was das Tool macht
 
-Zusätzlich gibt es zwei Schalter für die Flächenmethode: „Nur Kontur anzeigen (keine Naht)“ prüft nur und modelliert nichts, „Alter Flaechenmodus V72 (Vergleich)“ nutzt den früheren Berechnungsweg.
+- **Verbundene Naht:** Treffen sich die Nähte mehrerer Flächen, entsteht ein durchgehendes Teil. Außenecken laufen als Kreisbogen um die Ecke (bei 90° ein Viertelkreis), Innenecken werden auf Gehrung verbunden.
+- **Schräge Teile:** Der Winkel zwischen den Flächen darf 25° bis 155° betragen. Das Profil passt sich an.
+- **Kleiner Spalt:** Ein Spalt bis 0,8 · a (mindestens 0,2 mm, höchstens 3 mm) wird überbrückt.
+- **Zu wenig Platz:** Ist ein Blech dünner als der Schenkel, wird die Naht kleiner ausgeführt und das Tool meldet das.
+- **Ablage:** Die Naht heißt `Schweissnaht_1`, `Schweissnaht_2` usw. und liegt in der gemeinsamen Baugruppe der verschweißten Teile.
+- **Meldungen:** Ohne Meldung ist alles wie gewünscht. Bei Einschränkungen erscheint ein Hinweis. Entsteht keine Naht, nennt das Tool den Grund und lässt das Modell unverändert.
 
-- **a-Mass:** Das Tool verkleinert es nur, wenn „a-Mass reduzieren, falls noetig“ eingeschaltet ist, und nie unter das Mindest-a. Ist die Option aus, bricht es ab und nennt das mögliche a.
-- **Montagespalt:** Er wirkt bei „Flaeche - Flaeche“ und bei Rohren in einer Bohrung. An geraden Kanten und im Punktmodus müssen sich die Bauteile berühren.
+## Nicht abgedeckt
 
-## Meldungen
+- Stumpfnähte und andere Nahtarten außer der Kehlnaht
+- Flächen, die sich nur tangential berühren, zum Beispiel ein längs auf einer Platte liegendes Rohr
+- Winkel unter 25° oder über 155°
 
-Reduzierte, gekürzte oder ausgelassene Nähte meldet das Tool nach dem Erzeugen immer, auch ohne Debug-Ausgabe. Wird keine Naht erzeugt, nennt es den Grund und setzt das Modell zurück.
-
-## Verwendung
+## Installation
 
 1. Repository mit `git clone` holen.
-2. `Schweissnaht_V2_008.lsp` in Creo Elements/Direct Modeling laden.
-3. Den Dialog „Schweissnaht V2_008“ über die Toolbox öffnen.
+2. `Schweissnaht_V3_001.lsp` in Creo Elements/Direct Modeling laden.
+3. Den Dialog „Schweissnaht“ über die Toolbox öffnen.
 
 ## Hinweise
 
-- Die Profilprüfung arbeitet mit Stichproben. Sie ist kein Festigkeitsnachweis und keine Fertigungsfreigabe; erzeugte Nähte bitte kontrollieren.
-- Die Nähte liegen in der Unterbaugruppe `SN` der gemeinsamen Baugruppe beider Bauteile. Ohne gemeinsame Baugruppe entsteht keine Naht.
-- Vorhandene Nähte in `SN` zählen nicht als Hindernis und werden an derselben Stelle nicht doppelt erzeugt.
-- V2_007 und V2_008 verwenden denselben Dialognamen. Es gilt die zuletzt geladene Version.
+- Die erzeugten Nähte bitte kontrollieren. Das Tool ersetzt keinen Festigkeitsnachweis.
+- [V2_007](Schweissnaht_V2_007.lsp) und [V2_008](Schweissnaht_V2_008.lsp) bleiben zum Vergleich erhalten. Alle Versionen verwenden denselben Dialognamen, es gilt die zuletzt geladene.
 - Die Dateien sind im Original in UTF-16 gespeichert. `git clone` stellt dieses Format wieder her, ein Einzeldownload über die GitHub-Webseite liefert dagegen UTF-8.
