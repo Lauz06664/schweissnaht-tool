@@ -1,0 +1,5 @@
+# Die LSP-Dateien liegen lokal als UTF-16 LE mit BOM und CRLF vor.
+# Git speichert sie intern als UTF-8, damit Diffs lesbar sind,
+# und stellt beim Auschecken das Originalformat wieder her.
+*.lsp text working-tree-encoding=UTF-16LE-BOM eol=crlf
+*.md  text
