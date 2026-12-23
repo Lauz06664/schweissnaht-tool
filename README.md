@@ -2,17 +2,18 @@
 
 Lisp-Dialog für Creo Elements/Direct Modeling, der Kehlnähte als eigene 3D-Teile erzeugt.
 
-Aktuelle Version: **V3_003** ([Schweissnaht.lsp](Schweissnaht.lsp)). V3_001 läuft in Creo. Die Änderungen seitdem sind bisher nur außerhalb von Creo mit nachgebildeten Creo-Funktionen getestet.
+Aktuelle Version: **V3_004** ([Schweissnaht.lsp](Schweissnaht.lsp)). V3_001 läuft in Creo. Die Änderungen seitdem sind bisher nur außerhalb von Creo mit nachgebildeten Creo-Funktionen getestet.
 
 ## Bedienung
 
-Der Dialog hat drei Eingaben:
+Der Dialog hat drei Eingaben und einen Schalter:
 
 | Eingabe | Bedeutung |
 |---|---|
 | Nahtdicke a | a-Maß der Kehlnaht, Voreinstellung 3,0 mm |
 | Grundflaeche | Die Fläche, auf die geschweißt wird |
 | Flaechen | Eine oder mehrere Flächen, die mit der Grundfläche verschweißt werden |
+| Meldungen anzeigen | Protokoll und Hinweise nach dem Ausführen anzeigen, Voreinstellung ein. Creo merkt sich die Einstellung. |
 
 Grundfläche und Flächen dürfen eben oder gebogen sein und beliebig im Raum liegen.
 
@@ -25,7 +26,7 @@ Grundfläche und Flächen dürfen eben oder gebogen sein und beliebig im Raum li
 - **Kleiner Spalt:** Ein Spalt bis 0,8 · a (mindestens 0,2 mm, höchstens 3 mm) wird überbrückt.
 - **Zu wenig Platz:** Ist ein Blech dünner als der Schenkel, wird die Naht kleiner ausgeführt und das Tool meldet das.
 - **Ablage:** Alle Nähte einer Baugruppe liegen gesammelt in deren Unterbaugruppe `SN` und lassen sich so gemeinsam ausblenden. `SN` entsteht mit der ersten Naht in der gemeinsamen Baugruppe der verschweißten Teile. Die Nähte heißen `Schweissnaht_1`, `Schweissnaht_2` usw.
-- **Meldungen:** Ohne Meldung ist alles wie gewünscht. Bei Einschränkungen erscheint ein Hinweis. Entsteht keine Naht, nennt das Tool den Grund und lässt das Modell unverändert.
+- **Meldungen:** Bei Einschränkungen, zum Beispiel einer verkleinerten Naht, erscheint ein Hinweis. Ist „Meldungen anzeigen“ aus, entfallen Protokoll und Hinweise. Entsteht keine Naht, nennt das Tool immer den Grund und lässt das Modell unverändert.
 
 ## Nicht abgedeckt
 
@@ -41,6 +42,7 @@ Grundfläche und Flächen dürfen eben oder gebogen sein und beliebig im Raum li
 
 ## Änderungen
 
+- **V3_004:** Protokoll und Hinweise nach dem Ausführen sind im Dialog abschaltbar.
 - **V3_003:** Nähte liegen gesammelt in der Unterbaugruppe `SN`.
 - **V3_002:** Nahtenden an schrägen Kanten stehen nicht mehr über und lassen kein Loch. Kleine Biegeradien führen nicht mehr zu einem fehlenden Nahtstück in der Ecke.
 - **V3_001:** Von Grund auf neu geschrieben, Dialog mit drei Eingaben.

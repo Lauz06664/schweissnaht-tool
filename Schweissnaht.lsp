@@ -1,5 +1,5 @@
 ;; ======================================================================
-;; Schweissnaht V3_003 - Kehlnaehte fuer Creo Elements/Direct Modeling
+;; Schweissnaht V3_004 - Kehlnaehte fuer Creo Elements/Direct Modeling
 ;;
 ;; Bedienung: Nahtdicke a eingeben, Grundflaeche waehlen, eine oder mehrere
 ;; Flaechen waehlen, die mit der Grundflaeche verschweisst werden. Fertig.
@@ -27,6 +27,7 @@
 (defvar *kn-max-gap* 2.0d0)    ; groesster ueberbrueckter Spalt, abhaengig von a
 (defvar *kn-error* nil)        ; letzte Fehlermeldung von Creo
 (defvar *kn-parts* nil)        ; Pfade aller beteiligten Bauteile
+(defvar *kn-show* t)           ; Protokoll und Hinweise nach dem Ausfuehren anzeigen
 
 ;; Pruefpunkte liegen etwas neben der Kante, weil Creo auf dem Flaechenrand
 ;; nicht zuverlaessig "liegt auf der Flaeche" meldet.
@@ -37,6 +38,11 @@
 (defparameter *kn-max-angle* 155.0d0)
 ;; Bei stumpfen Winkeln waechst der Schenkel nicht ueber dieses Vielfache von a.
 (defparameter *kn-max-leg* 2.5d0)
+
+;; Protokollzeile, abschaltbar im Dialog
+(defun kn-log (text)
+  (when *kn-show* (display text))
+  nil)
 
 (defun kn-note (text)
   (pushnew text *kn-notes* :test #'equal)
@@ -1091,7 +1097,7 @@
               (kn-make-prism ta (kn-len shift) dir owner name path)
             (kn-make-loft ta tb path)))))
     (if (and ok (kn-solid-p path)) path
-      (progn (display (format nil "Schweissnaht V3_003: Nahtstueck nicht erzeugt (~A)." *kn-error*))
+      (progn (kn-log (format nil "Schweissnaht V3_004: Nahtstueck nicht erzeugt (~A)." *kn-error*))
              (kn-delete path) nil))))
 
 ;; Bauteil von der Naht abziehen. Klappt das nicht, bleibt die Naht wie sie ist.
@@ -1203,12 +1209,14 @@
 
 (defun kn-restore (mode wp)
   (unless (eq mode (sd-inq-geometry-mode))
-    (sd-call-cmds (geometry_mode mode) :success t :failure (display "Schweissnaht V3_003: Geometriemodus bitte pruefen.")))
+    (sd-call-cmds (geometry_mode mode) :success t :failure (display "Schweissnaht V3_004: Geometriemodus bitte pruefen.")))
   (when (and wp (sd-pathname-to-obj wp))
-    (sd-call-cmds (current_wp wp) :success t :failure (display "Schweissnaht V3_003: Arbeitsebene bitte pruefen."))))
+    (sd-call-cmds (current_wp wp) :success t :failure (display "Schweissnaht V3_004: Arbeitsebene bitte pruefen."))))
 
-(defun kn-run (a base others)
-  (let* ((*kn-notes* nil) (*kn-why* nil) (*kn-error* nil) (a (* 1.0d0 a))
+;; SHOW schaltet Protokoll und Hinweise. Entsteht gar keine Naht, wird das
+;; immer gemeldet.
+(defun kn-run (a base others show)
+  (let* ((*kn-show* show) (*kn-notes* nil) (*kn-why* nil) (*kn-error* nil) (a (* 1.0d0 a))
          (*kn-max-gap* (max 0.2d0 (min 3.0d0 (* 0.8d0 a))))
          (others (if (listp others) others (list others)))
          (mode (sd-inq-geometry-mode))
@@ -1234,8 +1242,8 @@
             (kn-restore mode wp)))))
     (cond
       (made
-       (display (format nil "Schweissnaht V3_003: erzeugt ~A" made))
-       (when *kn-notes* (sd-display-message (kn-message "Naht erzeugt. Hinweis:" *kn-notes*) :title "Schweissnaht"))
+       (kn-log (format nil "Schweissnaht V3_004: erzeugt ~A" made))
+       (when (and *kn-show* *kn-notes*) (sd-display-message (kn-message "Naht erzeugt. Hinweis:" *kn-notes*) :title "Schweissnaht"))
        t)
       (t (sd-display-error (kn-message "Keine Schweissnaht erzeugt:" *kn-notes*)) nil))))
 
@@ -1250,5 +1258,8 @@
     (grund :selection (*sd-face-seltype*) :title "Grundflaeche"
            :prompt-text "Flaeche waehlen, auf die geschweisst wird (eben oder gebogen)")
     (flaechen :selection (*sd-face-seltype*) :multiple-items t :title "Flaechen"
-              :prompt-text "Eine oder mehrere Flaechen waehlen, die mit der Grundflaeche verschweisst werden"))
-  :ok-action '(kn-run dicke grund flaechen))
+              :prompt-text "Eine oder mehrere Flaechen waehlen, die mit der Grundflaeche verschweisst werden")
+    ;; Creo merkt sich die letzte Einstellung, auch nach einem Neustart.
+    (meldungen :value-type :boolean :indicator-type :square :title "Meldungen anzeigen"
+               :initial-value t :persistent-data-storage :simple))
+  :ok-action '(kn-run dicke grund flaechen meldungen))
