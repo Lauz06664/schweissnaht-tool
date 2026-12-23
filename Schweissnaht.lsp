@@ -1,5 +1,5 @@
 ;; ======================================================================
-;; Schweissnaht V3_002 - Kehlnaehte fuer Creo Elements/Direct Modeling
+;; Schweissnaht V3_003 - Kehlnaehte fuer Creo Elements/Direct Modeling
 ;;
 ;; Bedienung: Nahtdicke a eingeben, Grundflaeche waehlen, eine oder mehrere
 ;; Flaechen waehlen, die mit der Grundflaeche verschweisst werden. Fertig.
@@ -12,7 +12,8 @@
 ;;      der Grundflaeche, Schenkel auf der anderen Flaeche.
 ;;   3. Nahtstuecke, deren Enden sich treffen, verbinden. Aussenecken werden
 ;;      als Kreisbogen um die Ecke gefuehrt, Innenecken auf Gehrung.
-;;   4. Koerper erzeugen, vereinigen und in die gemeinsame Baugruppe legen.
+;;   4. Koerper erzeugen, vereinigen und in der gemeinsamen Baugruppe in die
+;;      Unterbaugruppe SN legen. SN entsteht mit der ersten Naht.
 ;;
 ;; Grundsatz: lieber eine Naht mit Hinweis als gar keine Naht.
 ;; Dateikodierung: nur ASCII-Zeichen verwenden.
@@ -1090,7 +1091,7 @@
               (kn-make-prism ta (kn-len shift) dir owner name path)
             (kn-make-loft ta tb path)))))
     (if (and ok (kn-solid-p path)) path
-      (progn (display (format nil "Schweissnaht V3_002: Nahtstueck nicht erzeugt (~A)." *kn-error*))
+      (progn (display (format nil "Schweissnaht V3_003: Nahtstueck nicht erzeugt (~A)." *kn-error*))
              (kn-delete path) nil))))
 
 ;; Bauteil von der Naht abziehen. Klappt das nicht, bleibt die Naht wie sie ist.
@@ -1145,6 +1146,18 @@
           (kn-note (format nil "Die Teile liegen in keiner gemeinsamen Baugruppe. Naht abgelegt in: ~A" (or own "/")))
           (or own "/")))))
 
+;; Unterbaugruppe SN fuer alle Naehte dieser Baugruppe, bei der ersten Naht neu
+;; angelegt. Geht das nicht, liegt die Naht direkt in der Baugruppe.
+(defun kn-weld-assembly (owner)
+  (let* ((path (kn-child owner "SN")) (obj (sd-pathname-to-obj path)) (n (length owner)))
+    (cond
+      ;; Lose Teile ohne Baugruppe, oder die Teile liegen selbst schon in SN.
+      ((or (equal owner "/") (and (> n 3) (equal (subseq owner (- n 3)) "/SN"))) owner)
+      ((and obj (sd-inq-assembly-p obj) (kn-writable-p path)) path)
+      (obj (kn-note (format nil "~A ist keine beschreibbare Baugruppe. Naht abgelegt in: ~A" path owner)) owner)
+      ((and (kn-do (create_assembly :name "SN" :owner owner)) (sd-pathname-to-obj path)) path)
+      (t (kn-note (format nil "Baugruppe ~A konnte nicht angelegt werden. Naht abgelegt in: ~A" path owner)) owner))))
+
 (defun kn-writable-p (owner)
   (or (equal owner "/")
       (let ((obj (sd-pathname-to-obj owner)))
@@ -1190,9 +1203,9 @@
 
 (defun kn-restore (mode wp)
   (unless (eq mode (sd-inq-geometry-mode))
-    (sd-call-cmds (geometry_mode mode) :success t :failure (display "Schweissnaht V3_002: Geometriemodus bitte pruefen.")))
+    (sd-call-cmds (geometry_mode mode) :success t :failure (display "Schweissnaht V3_003: Geometriemodus bitte pruefen.")))
   (when (and wp (sd-pathname-to-obj wp))
-    (sd-call-cmds (current_wp wp) :success t :failure (display "Schweissnaht V3_002: Arbeitsebene bitte pruefen."))))
+    (sd-call-cmds (current_wp wp) :success t :failure (display "Schweissnaht V3_003: Arbeitsebene bitte pruefen."))))
 
 (defun kn-run (a base others)
   (let* ((*kn-notes* nil) (*kn-why* nil) (*kn-error* nil) (a (* 1.0d0 a))
@@ -1212,6 +1225,7 @@
         (unwind-protect
             (progn
               (when (or (eq mode :real) (kn-do (geometry_mode :real)))
+                (setq owner (kn-weld-assembly owner))
                 (dolist (plan plans) (setq made (append made (kn-build plan owner)))))
               (unless made (kn-note (format nil "Creo konnte den Nahtkoerper nicht erzeugen: ~A" *kn-error*)))
               (setq done made))
@@ -1220,7 +1234,7 @@
             (kn-restore mode wp)))))
     (cond
       (made
-       (display (format nil "Schweissnaht V3_002: erzeugt ~A" made))
+       (display (format nil "Schweissnaht V3_003: erzeugt ~A" made))
        (when *kn-notes* (sd-display-message (kn-message "Naht erzeugt. Hinweis:" *kn-notes*) :title "Schweissnaht"))
        t)
       (t (sd-display-error (kn-message "Keine Schweissnaht erzeugt:" *kn-notes*)) nil))))

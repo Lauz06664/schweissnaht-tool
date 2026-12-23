@@ -2,7 +2,7 @@
 
 Lisp-Dialog für Creo Elements/Direct Modeling, der Kehlnähte als eigene 3D-Teile erzeugt.
 
-Aktuelle Version: **V3_002** ([Schweissnaht.lsp](Schweissnaht.lsp)). V3_001 läuft in Creo. Die Änderungen seitdem sind bisher nur außerhalb von Creo mit nachgebildeten Creo-Funktionen getestet.
+Aktuelle Version: **V3_003** ([Schweissnaht.lsp](Schweissnaht.lsp)). V3_001 läuft in Creo. Die Änderungen seitdem sind bisher nur außerhalb von Creo mit nachgebildeten Creo-Funktionen getestet.
 
 ## Bedienung
 
@@ -24,7 +24,7 @@ Grundfläche und Flächen dürfen eben oder gebogen sein und beliebig im Raum li
 - **Schräge Teile:** Der Winkel zwischen den Flächen darf 25° bis 155° betragen. Das Profil passt sich an.
 - **Kleiner Spalt:** Ein Spalt bis 0,8 · a (mindestens 0,2 mm, höchstens 3 mm) wird überbrückt.
 - **Zu wenig Platz:** Ist ein Blech dünner als der Schenkel, wird die Naht kleiner ausgeführt und das Tool meldet das.
-- **Ablage:** Die Naht heißt `Schweissnaht_1`, `Schweissnaht_2` usw. und liegt in der gemeinsamen Baugruppe der verschweißten Teile.
+- **Ablage:** Alle Nähte einer Baugruppe liegen gesammelt in deren Unterbaugruppe `SN` und lassen sich so gemeinsam ausblenden. `SN` entsteht mit der ersten Naht in der gemeinsamen Baugruppe der verschweißten Teile. Die Nähte heißen `Schweissnaht_1`, `Schweissnaht_2` usw.
 - **Meldungen:** Ohne Meldung ist alles wie gewünscht. Bei Einschränkungen erscheint ein Hinweis. Entsteht keine Naht, nennt das Tool den Grund und lässt das Modell unverändert.
 
 ## Nicht abgedeckt
@@ -41,6 +41,7 @@ Grundfläche und Flächen dürfen eben oder gebogen sein und beliebig im Raum li
 
 ## Änderungen
 
+- **V3_003:** Nähte liegen gesammelt in der Unterbaugruppe `SN`.
 - **V3_002:** Nahtenden an schrägen Kanten stehen nicht mehr über und lassen kein Loch. Kleine Biegeradien führen nicht mehr zu einem fehlenden Nahtstück in der Ecke.
 - **V3_001:** Von Grund auf neu geschrieben, Dialog mit drei Eingaben.
 
