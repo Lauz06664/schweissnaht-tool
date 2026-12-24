@@ -1,19 +1,21 @@
 # Schweissnaht-Tool
 
-Lisp-Dialog für Creo Elements/Direct Modeling, der Kehlnähte als eigene 3D-Teile erzeugt.
+Lisp-Dialog für Creo Elements/Direct Modeling, der Kehlnähte und V-Nähte als eigene 3D-Teile erzeugt.
 
-Aktuelle Version: **V3_004** ([Schweissnaht.lsp](Schweissnaht.lsp)). V3_001 läuft in Creo. Die Änderungen seitdem sind bisher nur außerhalb von Creo mit nachgebildeten Creo-Funktionen getestet.
+Aktuelle Version: **V3_005** ([Schweissnaht.lsp](Schweissnaht.lsp)). V3_001 läuft in Creo. Die Änderungen seitdem sind bisher nur außerhalb von Creo mit nachgebildeten Creo-Funktionen getestet.
 
 ## Bedienung
 
-Der Dialog hat drei Eingaben und einen Schalter:
+Für eine Naht genügen die ersten drei Eingaben. Die übrigen sind Einstellungen, die sich Creo merkt:
 
 | Eingabe | Bedeutung |
 |---|---|
-| Nahtdicke a | a-Maß der Kehlnaht, Voreinstellung 3,0 mm |
+| Nahtdicke a | a-Maß der Kehlnaht oder Tiefe der V-Naht, Voreinstellung 3,0 mm |
 | Grundflaeche | Die Fläche, auf die geschweißt wird |
 | Flaechen | Eine oder mehrere Flächen, die mit der Grundfläche verschweißt werden |
-| Meldungen anzeigen | Protokoll und Hinweise nach dem Ausführen anzeigen, Voreinstellung ein. Creo merkt sich die Einstellung. |
+| Max. Spalt | Größter Abstand zwischen den Bauteilen, bei dem noch eine Naht entsteht, Voreinstellung 1,0 mm |
+| Max. Versatz | Größter Höhenunterschied zwischen zwei parallelen Flächen nebeneinander, Voreinstellung 1,0 mm |
+| Meldungen anzeigen | Protokoll und Hinweise nach dem Ausführen anzeigen, Voreinstellung ein |
 
 Grundfläche und Flächen dürfen eben oder gebogen sein und beliebig im Raum liegen.
 
@@ -22,15 +24,16 @@ Grundfläche und Flächen dürfen eben oder gebogen sein und beliebig im Raum li
 - **Verbundene Naht:** Treffen sich die Nähte mehrerer Flächen, entsteht ein durchgehendes Teil. Außenecken laufen als Kreisbogen um die Ecke (bei 90° ein Viertelkreis), Innenecken werden auf Gehrung verbunden.
 - **Bündige Enden:** Läuft die Kante der Platte oder des Blechs schräg zur Naht, schließt die Naht bündig mit dieser Kante ab.
 - **Gebogene Bleche:** Ist die Naht in der Innenecke größer als der Biegeradius, wird die Rundung voll ausgefüllt.
+- **V-Naht:** Liegt eine Fläche parallel neben der Grundfläche (bündiger Stoß), entsteht entlang der Fuge eine V-Naht, auch um Ecken. Sie ist a tief und oben 2 · a breit und liegt im Material. Die Bauteile werden nicht ausgeschnitten.
 - **Schräge Teile:** Der Winkel zwischen den Flächen darf 25° bis 155° betragen. Das Profil passt sich an.
-- **Kleiner Spalt:** Ein Spalt bis 0,8 · a (mindestens 0,2 mm, höchstens 3 mm) wird überbrückt.
+- **Spalt:** Ein Spalt bis „Max. Spalt“ wird überbrückt, auch wenn sich zwei Bleche nur an den Ecken fast berühren. Ist die Naht dafür zu klein, meldet das Tool das.
 - **Zu wenig Platz:** Ist ein Blech dünner als der Schenkel, wird die Naht kleiner ausgeführt und das Tool meldet das.
 - **Ablage:** Alle Nähte einer Baugruppe liegen gesammelt in deren Unterbaugruppe `SN` und lassen sich so gemeinsam ausblenden. `SN` entsteht mit der ersten Naht in der gemeinsamen Baugruppe der verschweißten Teile. Die Nähte heißen `Schweissnaht_1`, `Schweissnaht_2` usw.
 - **Meldungen:** Bei Einschränkungen, zum Beispiel einer verkleinerten Naht, erscheint ein Hinweis. Ist „Meldungen anzeigen“ aus, entfallen Protokoll und Hinweise. Entsteht keine Naht, nennt das Tool immer den Grund und lässt das Modell unverändert.
 
 ## Nicht abgedeckt
 
-- Stumpfnähte und andere Nahtarten außer der Kehlnaht
+- Andere Nahtarten als Kehlnaht und V-Naht
 - Flächen, die sich nur tangential berühren, zum Beispiel ein längs auf einer Platte liegendes Rohr
 - Winkel unter 25° oder über 155°
 
@@ -42,6 +45,7 @@ Grundfläche und Flächen dürfen eben oder gebogen sein und beliebig im Raum li
 
 ## Änderungen
 
+- **V3_005:** Naht auch bei Spalt an beiden Flächen, V-Naht für parallele Flächen nebeneinander, „Max. Spalt“ und „Max. Versatz“ im Dialog einstellbar.
 - **V3_004:** Protokoll und Hinweise nach dem Ausführen sind im Dialog abschaltbar.
 - **V3_003:** Nähte liegen gesammelt in der Unterbaugruppe `SN`.
 - **V3_002:** Nahtenden an schrägen Kanten stehen nicht mehr über und lassen kein Loch. Kleine Biegeradien führen nicht mehr zu einem fehlenden Nahtstück in der Ecke.

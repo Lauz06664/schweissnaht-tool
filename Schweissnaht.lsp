@@ -1,5 +1,5 @@
 ;; ======================================================================
-;; Schweissnaht V3_004 - Kehlnaehte fuer Creo Elements/Direct Modeling
+;; Schweissnaht V3_005 - Kehl- und V-Naehte fuer Creo Elements/Direct Modeling
 ;;
 ;; Bedienung: Nahtdicke a eingeben, Grundflaeche waehlen, eine oder mehrere
 ;; Flaechen waehlen, die mit der Grundflaeche verschweisst werden. Fertig.
@@ -15,6 +15,9 @@
 ;;   4. Koerper erzeugen, vereinigen und in der gemeinsamen Baugruppe in die
 ;;      Unterbaugruppe SN legen. SN entsteht mit der ersten Naht.
 ;;
+;; Liegt eine Flaeche parallel neben der Grundflaeche (buendiger Stoss), entsteht
+;; statt der Kehlnaht eine V-Naht entlang der Fuge.
+;;
 ;; Grundsatz: lieber eine Naht mit Hinweis als gar keine Naht.
 ;; Dateikodierung: nur ASCII-Zeichen verwenden.
 ;; ======================================================================
@@ -24,7 +27,12 @@
 
 (defvar *kn-notes* nil)        ; Hinweise fuer die Abschlussmeldung
 (defvar *kn-why* nil)          ; haeufigster Grund, wenn kein Verlauf gefunden wird
-(defvar *kn-max-gap* 2.0d0)    ; groesster ueberbrueckter Spalt, abhaengig von a
+(defvar *kn-a* 3.0d0)          ; Nahtdicke
+(defvar *kn-max-gap* 1.0d0)    ; groesster ueberbrueckter Spalt (Dialog)
+(defvar *kn-max-step* 1.0d0)   ; groesster Hoehenversatz paralleler Flaechen (Dialog)
+(defvar *kn-reach* nil)        ; Spalt an beiden Flaechen zulassen
+(defvar *kn-wide* nil)         ; Spalt war stellenweise knapp zu gross
+(defvar *kn-loose* 0)          ; Stellen, die nur mit *KN-REACH* passen
 (defvar *kn-error* nil)        ; letzte Fehlermeldung von Creo
 (defvar *kn-parts* nil)        ; Pfade aller beteiligten Bauteile
 (defvar *kn-show* t)           ; Protokoll und Hinweise nach dem Ausfuehren anzeigen
@@ -190,20 +198,50 @@
            (alpha (kn-angle r0 r1)))
       (list q n0 n1 dir r0 r1 alpha (* (kn-dist p q) (sin alpha))))))
 
+;; Beginnt FACE neben P in einem Abstand, der entlang der Naht (AXIS) etwa gleich
+;; bleibt? Eine schraeg abgeschnittene Flaeche ist kein Spalt.
+(defun kn-even-lead-p (face p dir axis)
+  (let ((lead (kn-lead face p dir *kn-on-tol*)))
+    (and lead
+         (or (= lead 0.0d0)
+             (some (lambda (x)
+                     (let ((l (kn-lead face (kn-go p axis x) dir *kn-on-tol*)))
+                       (and l (< (abs (- l lead)) 0.2d0))))
+                   '(1.0d0 -1.0d0))))))
+
+;; Gehen beide Flaechen von der Wurzel weg weiter? Stossen zwei Bleche nur mit
+;; den Ecken aneinander, beginnen beide erst ein Stueck neben der Wurzel.
+(defun kn-begins-p (s p side f0 f1)
+  (let ((p0 (if (eq side :on0) p (kn-root s))) (p1 (if (eq side :on1) p (kn-root s))))
+    (cond
+      ((and (kn-on-face-p f0 (kn-go p0 (kn-r0 s) *kn-eps*) *kn-on-tol*)
+            (kn-on-face-p f1 (kn-go p1 (kn-r1 s) *kn-eps*) *kn-on-tol*)) t)
+      ((and (kn-even-lead-p f0 p0 (kn-r0 s) (kn-t s)) (kn-even-lead-p f1 p1 (kn-r1 s) (kn-t s)))
+       (incf *kn-loose*) *kn-reach*)
+      (t nil))))
+
 ;; Kurve = (Funktion Laenge Lage). Die Funktion liefert fuer F = 0..1
 ;; (Punkt Tangente); Lage = :on0, :on1 (Kante welcher Flaeche) oder :both.
 (defun kn-valid (curve f f0 f1)
+  (when (kn-beside-p f0 f1) (return-from kn-valid (kn-beside-section curve f f f0 f1)))
   (let* ((e (funcall (first curve) f)) (p (first e)) (side (third curve))
          (s (and p (kn-section p f0 f1))))
     (when s
       (cond
-        ((> (kn-gap s) *kn-max-gap*) nil)
+        ((> (kn-gap s) *kn-max-gap*)
+         ;; Knapp zu grosser Spalt: fuer den Hinweis merken.
+         (when (and (< (kn-gap s) (+ 2.0d0 *kn-max-gap*)) (second e) (> (abs (kn-dot (second e) (kn-t s))) 0.9d0)
+                    ;; Kanten hinter der Flaeche (durchgestecktes Teil) zaehlen nicht.
+                    (> (kn-dot (kn-sub p (kn-root s)) (kn-add (kn-r0 s) (kn-r1 s))) 0.0d0)
+                    (kn-begins-p s p side f0 f1))
+           (setq *kn-wide* t))
+         nil)
         ((not (and (second e) (> (abs (kn-dot (second e) (kn-t s))) 0.9d0))) nil)
         ;; Beide Flaechen muessen von der Wurzel weg weitergehen.
-        ((not (and (kn-on-face-p f0 (kn-go (if (eq side :on0) p (kn-root s)) (kn-r0 s) *kn-eps*) *kn-on-tol*)
-                   (kn-on-face-p f1 (kn-go (if (eq side :on1) p (kn-root s)) (kn-r1 s) *kn-eps*) *kn-on-tol*)))
-         nil)
+        ((not (kn-begins-p s p side f0 f1)) nil)
         ((not (<= *kn-min-angle* (kn-deg (kn-alpha s)) *kn-max-angle*)) (setq *kn-why* :flat) nil)
+        ;; Der Schenkel muss ueber den Spalt hinausreichen.
+        ((> (kn-gap s) (* 0.85d0 (kn-leg s *kn-a*) (sin (kn-alpha s)))) (setq *kn-why* (or *kn-why* :small)) nil)
         ((kn-blocked-p s f0 f1) nil)
         (t s)))))
 
@@ -380,11 +418,13 @@
 
 (defun kn-segment (curve range f0 f1)
   (let* ((fa (first range)) (fb (second range)) (len (* (second curve) (- fb fa)))
+         (beside (kn-beside-p f0 f1)) (rim (min (* 0.05d0 (- fb fa)) (/ 0.1d0 (second curve))))
          (gen (lambda (n)
                 (let ((secs nil))
                   (dotimes (i (1+ n))
                     (let* ((f (+ fa (* (/ i (* 1.0d0 n)) (- fb fa)))) (e (funcall (first curve) f))
-                           (s (and (first e) (kn-section (first e) f0 f1))))
+                           (s (cond (beside (kn-beside-section curve f (max (+ fa rim) (min (- fb rim) f)) f0 f1))
+                                    ((first e) (kn-section (first e) f0 f1)))))
                       (when s (push s secs))))
                   ;; Immer in Nahtrichtung sortieren.
                   (when (cdr secs)
@@ -424,15 +464,25 @@
 
 ;; Alle Nahtstuecke zwischen Grundflaeche und einer Flaeche.
 (defun kn-find-segments (f0 f1 edges0)
-  (let* ((edges1 (kn-face-edges f1 :on1)) (out nil))
-    (labels ((kn-scan (curves)
+  (let* ((edges1 (kn-face-edges f1 :on1)) (out nil) (*kn-loose* 0) (*kn-reach* nil))
+    (labels ((kn-total () (let ((sum 0.0d0)) (dolist (s out sum) (incf sum (nth 5 s)))))
+             (kn-scan (curves)
                (dolist (c curves)
                  (dolist (r (kn-ranges c f0 f1))
                    (let ((seg (kn-segment c r f0 f1)))
                      (when (and seg (not (kn-covered-p seg out))) (push seg out)))))))
       (kn-scan edges1)
       (kn-scan edges0)
-      (unless out (kn-scan (kn-intersection-curves f0 f1 edges1))))
+      ;; Mit Spalt an beiden Flaechen noch einmal suchen, wenn das mehr bringt.
+      ;; Sonst bleibt das genauere Ergebnis.
+      (when (> *kn-loose* 2)
+        (let ((strict out) (sum (kn-total)))
+          (setq out nil *kn-reach* t)
+          (kn-scan edges1)
+          (kn-scan edges0)
+          (unless (> (kn-total) (+ sum (* 4.0d0 *kn-max-gap*))) (setq out strict))
+          (setq *kn-reach* nil)))
+      (unless (or out (kn-beside-p f0 f1)) (kn-scan (kn-intersection-curves f0 f1 edges1))))
     (reverse out)))
 
 ;; ----------------------------------------------------------------------
@@ -528,14 +578,14 @@
 
 ;; Nahtzuege: Liste von (Nahtstuecke Verbindungen geschlossen). Verbindung i
 ;; liegt hinter Stueck i.
-(defun kn-chains (segs f0)
+(defun kn-chains (segs f0 joint-of)
   (let* ((v (coerce segs 'vector)) (n (length v)) (cands nil)
          (next (make-array n)) (joint (make-array n)) (prev (make-array n)) (used (make-array n)) (out nil))
     (dotimes (i n) (setf (aref next i) nil (aref joint i) nil (aref prev i) nil (aref used i) nil))
     (dotimes (i n)
       (dotimes (j n)
         (unless (and (= i j) (eq (kn-kind (aref v i)) :line))
-          (let ((jt (kn-joint (aref v i) (aref v j) f0)))
+          (let ((jt (funcall joint-of (aref v i) (aref v j) f0)))
             (when (and jt (or (/= i j) (eq (first jt) :smooth))) (push (list (nth 4 jt) i j jt) cands))))))
     (dolist (c (sort cands (lambda (x y) (< (first x) (first y)))))
       (let ((i (second c)) (j (third c)))
@@ -663,7 +713,7 @@
 (defun kn-rotate-section (s c axis w)
   (list (kn-rotate-pnt (kn-root s) c axis w) (kn-rotate-vec (kn-n0 s) axis w) (kn-rotate-vec (kn-n1 s) axis w)
         (kn-rotate-vec (kn-t s) axis w) (kn-rotate-vec (kn-r0 s) axis w) (kn-rotate-vec (kn-r1 s) axis w)
-        (kn-alpha s) (kn-gap s)))
+        (kn-alpha s) (kn-gap s) (nth 8 s)))
 
 ;; Zwei Stuecke, die glatt auf derselben Geraden oder demselben Kreis weiterlaufen
 ;; (Kanten sind oft geteilt), zu einem zusammenfassen; sonst NIL.
@@ -732,7 +782,8 @@
 ;; Verlauf der Flaechenkante am Nahtende: (Lage an der Wurzel, Steigung), oder
 ;; NIL, wenn die Flaeche hier gar nicht aufhoert.
 (defun kn-end-line (face seg s dir z sign cap)
-  (let* ((near (max (* 0.1d0 z) (+ 0.1d0 (/ (kn-gap s) (sin (kn-alpha s)))))) (mid (* 0.5d0 (+ near z))))
+  (let* ((m (second (funcall (nth 4 seg) 2))) (lead (or (and m (kn-lead face (kn-root m) (if (eq face (kn-seg-face seg)) (kn-r1 m) (kn-r0 m)) *kn-on-tol*)) 0.0d0))
+         (near (max (* 0.1d0 z) (+ 0.1d0 lead) (+ 0.1d0 (/ (kn-gap s) (sin (kn-alpha s)))))) (mid (* 0.5d0 (+ near z))))
     (when (< near (* 0.8d0 z))
       (labels ((kn-exit-at (u) (kn-exit face seg s (kn-go (kn-root s) dir u) sign cap)))
         (let* ((next (+ near (* 0.15d0 z))) (xn (kn-exit-at near)) (xa (kn-exit-at next))
@@ -994,6 +1045,146 @@
     (list pieces cuts (append (third first-tri) (third last-tri)))))
 
 ;; ----------------------------------------------------------------------
+;; Parallele Flaechen nebeneinander (buendiger Stoss): V-Naht
+;; Querschnitt wie oben, aber: Wurzel = Mitte der Fuge auf der Oberflaeche,
+;; Normale0 = Oberflaechennormale, Normale1 = Richtung in die andere Flaeche;
+;; Index 8 = Hoehenversatz der Grundflaeche.
+;; ----------------------------------------------------------------------
+(defun kn-beside-p (f0 f1)
+  (cond
+    ((and (kn-plane-p f0) (kn-plane-p f1)) (> (kn-dot (fifth f0) (fifth f1)) 0.996d0))
+    ((and (kn-cylinder-p f0) (kn-cylinder-p f1))
+     (and (> (abs (kn-dot (fifth f0) (fifth f1))) 0.9999d0)
+          (<= (abs (- (sixth f0) (sixth f1))) *kn-max-step*)
+          (< (kn-len (kn-across (kn-sub (fourth f1) (fourth f0)) (fifth f0))) *kn-max-step*)))
+    (t nil)))
+
+;; Breite der Fuge neben P: Weg in Richtung DIR, bis FACE beginnt, oder NIL.
+(defun kn-lead (face p dir tol)
+  (labels ((kn-on-at (g) (kn-on-face-p face (kn-go p dir (+ *kn-eps* g)) tol)))
+    (if (kn-on-at 0.0d0) 0.0d0
+      (let ((lo 0.0d0) (hi nil))
+        (dotimes (i 8)
+          (unless hi
+            (let ((g (* *kn-max-gap* (/ (1+ i) 8.0d0)))) (if (kn-on-at g) (setq hi g) (setq lo g)))))
+        (when hi
+          (dotimes (i 8) (let ((m (/ (+ lo hi) 2.0d0))) (if (kn-on-at m) (setq hi m) (setq lo m))))
+          hi)))))
+
+;; Querschnitt bei F. Fugenbreite und Seite werden bei REF geprueft, weil die
+;; Pruefpunkte genau am Kantenende nicht zuverlaessig sind.
+(defun kn-beside-section (curve f ref f0 f1)
+  (let* ((own1 (not (eq (third curve) :on0))) (own (if own1 f1 f0)) (other (if own1 f0 f1))
+         (e (funcall (first curve) f)) (er (funcall (first curve) ref)) (p (first er)))
+    (when (and (first e) (second e) p (second er))
+      (let* ((fo (kn-foot own p)) (fx (kn-foot other p)) (side (and fo (kn-unit (kn-cross (second er) (second fo))))))
+        (when (and side fx (> (kn-dot (second fo) (second fx)) 0.99d0)
+                   (<= (abs (kn-dot (kn-sub (first fx) p) (second fo))) *kn-max-step*))
+          (let* ((plus (if (kn-on-face-p own (kn-go p side *kn-eps*) *kn-on-tol*) t nil))
+                 (minus (if (kn-on-face-p own (kn-go p side (- *kn-eps*)) *kn-on-tol*) t nil))
+                 (sign (if plus 1.0d0 -1.0d0))
+                 (gap (and (not (eq plus minus)) (kn-lead other p (kn-mul side (- sign)) (+ *kn-max-step* *kn-on-tol*)))))
+            (when (and gap (< gap (* 1.7d0 *kn-a*)))
+              (let* ((q (first e)) (n (second (kn-foot own q))) (in (and n (kn-unit (kn-cross (second e) n)))))
+                (when in
+                  (setq in (kn-mul in sign))
+                  (let* ((m (kn-go q in (* -0.5d0 gap))) (a (first (kn-foot f0 m))) (b (first (kn-foot f1 m)))
+                         (r1 (if own1 in (kn-mul in -1.0d0))))
+                    (list (kn-mix a b 0.5d0) n r1 (kn-cross n r1) (kn-mul r1 -1.0d0) r1 pi gap
+                          (kn-dot (kn-sub a b) n))))))))))))
+
+;; Dreieck (Spitze Punkt0 Punkt1): a tief ins Material, oben 2a breit.
+(defun kn-beside-triangle (s a)
+  (let ((n (kn-n0 s)) (m (kn-root s)) (half (* 0.5d0 (nth 8 s))))
+    (list (kn-go m n (- a)) (kn-go (kn-go m (kn-r0 s) a) n half) (kn-go (kn-go m (kn-r1 s) a) n (- half)))))
+
+;; Anteil von a, der an einer Stelle in Breite und Tiefe passt.
+(defun kn-beside-fit (s a f0 f1)
+  (let ((best 0.0d0) (l (+ 0.1d0 (* 0.5d0 (kn-gap s)))) (tol (+ *kn-max-step* 0.05d0)))
+    (dotimes (i 20)
+      (let* ((k (- 1.0d0 (* 0.05d0 i))) (d (* k a 0.999d0)))
+        (when (and (= best 0.0d0)
+                   (kn-on-face-p f0 (kn-go (kn-root s) (kn-r0 s) d) tol)
+                   (kn-on-face-p f1 (kn-go (kn-root s) (kn-r1 s) d) tol)
+                   (or (< d (+ l 0.1d0)) (not (fboundp 'sd-get-faces-along-ray))
+                       (let ((deep (kn-go (kn-root s) (kn-n0 s) (* -0.98d0 (- d l)))))
+                         (and (kn-inside-p (second f0) (kn-go deep (kn-r0 s) l))
+                              (kn-inside-p (second f1) (kn-go deep (kn-r1 s) l))))))
+          (setq best k))))
+    best))
+
+(defun kn-beside-joint (a b f0)
+  (let* ((ea (kn-end a)) (sb (kn-start b)) (dist (kn-dist (kn-root ea) (kn-root sb)))
+         (phi (and f0 (kn-turn-angle (kn-t ea) (kn-t sb) (kn-n0 ea)))))
+    (cond
+      ((or (> dist (max 2.0d0 (* 2.0d0 *kn-max-gap*))) (> (abs (kn-deg phi)) 150.0d0)) nil)
+      ((< (abs (kn-deg phi)) 3.0d0) (list (if (< dist 0.02d0) :smooth :bridge) nil nil phi dist))
+      (t (list :corner
+               (kn-go (kn-root ea) (kn-t ea)
+                      (/ (kn-dot (kn-sub (kn-root sb) (kn-root ea)) (kn-r1 sb)) (kn-dot (kn-t ea) (kn-r1 sb))))
+               nil phi dist)))))
+
+;; Gehrung an einer Ecke der Fuge
+(defun kn-beside-corner (c sa sb a)
+  (let ((w (kn-mul (kn-add (kn-r1 sa) (kn-r1 sb)) (/ a (+ 1.0d0 (kn-dot (kn-r1 sa) (kn-r1 sb))))))
+        (half (* 0.5d0 (nth 8 sa))) (n (kn-n0 sa)))
+    (list (kn-go c n (- a)) (kn-go (kn-sub c w) n half) (kn-go (kn-add c w) n (- half)))))
+
+;; Freies Ende: laeuft die Blechkante schraeg durch das Nahtende, ihr folgen.
+(defun kn-beside-end (seg f0 a at-end)
+  (let* ((s (if at-end (kn-end seg) (kn-start seg))) (sign (if at-end 1.0d0 -1.0d0)) (cap (* 2.0d0 a))
+         (tri (kn-beside-triangle s a)))
+    (labels ((kn-shift (face dir)
+               (let ((x (kn-exit face seg s (kn-go (kn-root s) dir (* 0.98d0 a)) sign cap))
+                     (y (kn-exit face seg s (kn-go (kn-root s) dir (* 0.49d0 a)) sign cap)))
+                 (if (and (> (abs x) 0.06d0) (< (abs x) (* 0.98d0 cap)) (< (abs (- x (* 2.0d0 y))) (+ 0.1d0 (* 0.05d0 a)))) x 0.0d0))))
+      (let ((x0 (kn-shift f0 (kn-r0 s))) (x1 (kn-shift (kn-seg-face seg) (kn-r1 s))))
+        (if (= 0.0d0 x0 x1) nil
+          (mapcar (lambda (p x) (kn-slide seg s p (* sign x))) tri (list (* 0.5d0 (+ x0 x1)) x0 x1)))))))
+
+;; Ein Zug aus Stumpfnaehten: Aufbau wie bei KN-PLAN-CHAIN
+(defun kn-plan-beside (chain f0 a)
+  (let* ((data (kn-merge-all (first chain) (second chain))) (segs (first data)) (joints (second data))
+         (closed (third chain)) (n (length segs)) (starts (make-array n)) (ends (make-array n))
+         (longest nil) (best 0.0d0) (least 1.0d0) (pieces nil))
+    (dolist (s segs) (when (or (null longest) (> (nth 5 s) (nth 5 longest))) (setq longest s)))
+    (dolist (s (butlast (cdr (funcall (nth 4 longest) 6))))
+      (let ((k (kn-beside-fit s a f0 (kn-seg-face longest)))) (setq best (max best k) least (min least k))))
+    (when (< best 0.15d0)
+      (kn-note "An einer Stelle ist auf den Flaechen kein Platz fuer eine Naht.")
+      (return-from kn-plan-beside nil))
+    (when (< best 0.999d0)
+      (setq a (* a best))
+      (kn-note (format nil "Zu wenig Platz (Blech zu schmal oder zu duenn): V-Naht mit ~,2F mm Tiefe erzeugt." a)))
+    (when (< least (- best 0.04d0)) (kn-note "Die Naht steht stellenweise ueber eine Flaechenkante ueber."))
+    (dotimes (i n) (setf (aref starts i) nil (aref ends i) nil))
+    (unless closed
+      (setf (aref starts 0) (kn-beside-end (first segs) f0 a nil)
+            (aref ends (1- n)) (kn-beside-end (nth (1- n) segs) f0 a t)))
+    (dotimes (i n)
+      (let ((jt (nth i joints)) (k (mod (1+ i) n)))
+        (when (and jt (or closed (< i (1- n))) (eq (first jt) :corner))
+          (let ((tri (kn-beside-corner (second jt) (kn-end (nth i segs)) (kn-start (nth k segs)) a)))
+            (setf (aref ends i) tri (aref starts k) tri)))))
+    (dotimes (i n)
+      (let* ((seg (nth i segs)) (jt (and (or closed (< i (1- n))) (nth i joints))) (sa (kn-start seg)) (sb (kn-end seg))
+             (na (kn-beside-triangle sa a)) (nb (kn-beside-triangle sb a))
+             (ta (or (aref starts i) na)) (tb (or (aref ends i) nb)))
+        (when (and (eq (kn-kind seg) :arc) (or (aref starts i) (aref ends i))) (setq seg (kn-as-free seg)))
+        (setq pieces
+          (append pieces
+            (case (kn-kind seg)
+              ;; Sehr kurzes Stueck zwischen zwei Ecken: ohne Gehrung.
+              (:line (or (kn-line-pieces ta tb (kn-t sa)) (kn-line-pieces na nb (kn-t sa))))
+              (:arc (let ((arc (kn-arc seg)))
+                      (list (list :turn (kn-clip-turn ta (first arc) (second arc)) (first arc) (second arc)
+                                  (if (and closed (= n 1)) (* 2.0d0 pi) (third arc))))))
+              (t (kn-free-pieces (mapcar (lambda (s) (kn-beside-triangle s a)) (kn-sections seg)) ta tb (kn-t sa) (kn-t sb))))
+            (when (and jt (eq (first jt) :bridge))
+              (kn-line-pieces nb (kn-beside-triangle (kn-start (nth (mod (1+ i) n) segs)) a) (kn-t sb)))))))
+    (list pieces nil nil)))
+
+;; ----------------------------------------------------------------------
 ;; Modellieren
 ;; ----------------------------------------------------------------------
 ;; Creo-Befehl ausfuehren; bei Fehler Text merken und NIL liefern.
@@ -1097,7 +1288,7 @@
               (kn-make-prism ta (kn-len shift) dir owner name path)
             (kn-make-loft ta tb path)))))
     (if (and ok (kn-solid-p path)) path
-      (progn (kn-log (format nil "Schweissnaht V3_004: Nahtstueck nicht erzeugt (~A)." *kn-error*))
+      (progn (kn-log (format nil "Schweissnaht V3_005: Nahtstueck nicht erzeugt (~A)." *kn-error*))
              (kn-delete path) nil))))
 
 ;; Bauteil von der Naht abziehen. Klappt das nicht, bleibt die Naht wie sie ist.
@@ -1174,17 +1365,22 @@
 ;; ----------------------------------------------------------------------
 (defun kn-why-text (nr)
   (format nil "Flaeche ~D: ~A" nr
-    (if (member *kn-why* '(:angle :flat))
-        (format nil "kein Winkel fuer eine Kehlnaht (moeglich sind ~D bis ~D Grad)." (round *kn-min-angle*) (round *kn-max-angle*))
-      (format nil "beruehrt die Grundflaeche nicht (Spalt hoechstens ~,1F mm)." *kn-max-gap*))))
+    (case *kn-why*
+      ((:angle :flat)
+       (format nil "kein Winkel fuer eine Kehlnaht (moeglich sind ~D bis ~D Grad)." (round *kn-min-angle*) (round *kn-max-angle*)))
+      (:beside
+       (format nil "liegt parallel zur Grundflaeche, aber nicht direkt daneben (Spalt hoechstens ~,2F mm, Hoehenversatz hoechstens ~,2F mm)."
+               (- *kn-max-gap* 0.01d0) (- *kn-max-step* 0.01d0)))
+      (:small "Der Spalt ist zu gross fuer diese Nahtdicke. Bitte a erhoehen.")
+      (t (format nil "beruehrt die Grundflaeche nicht (Spalt hoechstens ~,2F mm, einstellbar unter Max. Spalt)." (- *kn-max-gap* 0.01d0))))))
 
 ;; Alles berechnen, bevor das Modell geaendert wird. Liefert die Plaene.
 (defun kn-plan (a base others)
-  (let* ((f0 (kn-face base t)) (edges0 (kn-face-edges f0 :on0)) (segs nil) (paths (list (second f0))) (nr 0)
+  (let* ((f0 (kn-face base t)) (edges0 (kn-face-edges f0 :on0)) (segs nil) (flush nil) (paths (list (second f0))) (nr 0)
          (plans nil) (done nil)
          (*kn-parts* (remove-duplicates (mapcar #'sd-inq-obj-pathname others) :test #'equal)))
     (dolist (sel others)
-      (incf nr) (setq *kn-why* nil)
+      (incf nr) (setq *kn-why* nil *kn-wide* nil)
       (let ((f1 (kn-face sel nil)))
         ;; Zweite Haelfte eines schon erfassten Rohres ueberspringen.
         (unless (and (kn-cylinder-p f1) (some (lambda (f) (kn-same-surface-p f f1)) done))
@@ -1192,13 +1388,20 @@
           (let ((found (kn-find-segments f0 f1 edges0)))
             (cond
               (found
-               (setq segs (append segs found) paths (append paths (list (second f1))))
+               (if (kn-beside-p f0 f1) (setq flush (append flush found)) (setq segs (append segs found)))
+               (setq paths (append paths (list (second f1))))
+               (when *kn-wide*
+                 (kn-note (format nil "Flaeche ~D: Stellenweise ist der Spalt groesser als ~,2F mm. Dort ist keine Naht." nr (- *kn-max-gap* 0.01d0))))
                (when (eq *kn-why* :flat)
                  (kn-note (format nil "Flaeche ~D: Stellenweise ist der Winkel zu flach fuer eine Kehlnaht. Dort ist keine Naht." nr))))
               ((and (kn-cylinder-p f1) (< (sixth f1) 1.0d0)) nil)
-              (t (kn-note (kn-why-text nr))))))))
-    (dolist (chain (kn-chains segs f0))
+              (t (when (kn-beside-p f0 f1) (setq *kn-why* :beside))
+                 (kn-note (kn-why-text nr))))))))
+    (dolist (chain (kn-chains segs f0 #'kn-joint))
       (let ((plan (kn-plan-chain chain f0 a)))
+        (when (first plan) (push plan plans))))
+    (dolist (chain (kn-chains flush f0 #'kn-beside-joint))
+      (let ((plan (kn-plan-beside chain f0 a)))
         (when (first plan) (push plan plans))))
     (list (reverse plans) paths)))
 
@@ -1209,15 +1412,17 @@
 
 (defun kn-restore (mode wp)
   (unless (eq mode (sd-inq-geometry-mode))
-    (sd-call-cmds (geometry_mode mode) :success t :failure (display "Schweissnaht V3_004: Geometriemodus bitte pruefen.")))
+    (sd-call-cmds (geometry_mode mode) :success t :failure (display "Schweissnaht V3_005: Geometriemodus bitte pruefen.")))
   (when (and wp (sd-pathname-to-obj wp))
-    (sd-call-cmds (current_wp wp) :success t :failure (display "Schweissnaht V3_004: Arbeitsebene bitte pruefen."))))
+    (sd-call-cmds (current_wp wp) :success t :failure (display "Schweissnaht V3_005: Arbeitsebene bitte pruefen."))))
 
 ;; SHOW schaltet Protokoll und Hinweise. Entsteht gar keine Naht, wird das
 ;; immer gemeldet.
-(defun kn-run (a base others show)
+(defun kn-run (a base others gap level show)
   (let* ((*kn-show* show) (*kn-notes* nil) (*kn-why* nil) (*kn-error* nil) (a (* 1.0d0 a))
-         (*kn-max-gap* (max 0.2d0 (min 3.0d0 (* 0.8d0 a))))
+         (*kn-a* a)
+         ;; 0.01 Zugabe, damit ein Spalt genau in Hoehe der Grenze noch zaehlt.
+         (*kn-max-gap* (+ 0.01d0 (max 0.0d0 (or gap 1.0d0)))) (*kn-max-step* (+ 0.01d0 (max 0.0d0 (or level 1.0d0))))
          (others (if (listp others) others (list others)))
          (mode (sd-inq-geometry-mode))
          (wp (let ((w (sd-inq-curr-wp))) (and w (sd-inq-obj-pathname w))))
@@ -1242,7 +1447,7 @@
             (kn-restore mode wp)))))
     (cond
       (made
-       (kn-log (format nil "Schweissnaht V3_004: erzeugt ~A" made))
+       (kn-log (format nil "Schweissnaht V3_005: erzeugt ~A" made))
        (when (and *kn-show* *kn-notes*) (sd-display-message (kn-message "Naht erzeugt. Hinweis:" *kn-notes*) :title "Schweissnaht"))
        t)
       (t (sd-display-error (kn-message "Keine Schweissnaht erzeugt:" *kn-notes*)) nil))))
@@ -1258,8 +1463,12 @@
     (grund :selection (*sd-face-seltype*) :title "Grundflaeche"
            :prompt-text "Flaeche waehlen, auf die geschweisst wird (eben oder gebogen)")
     (flaechen :selection (*sd-face-seltype*) :multiple-items t :title "Flaechen"
-              :prompt-text "Eine oder mehrere Flaechen waehlen, die mit der Grundflaeche verschweisst werden")
-    ;; Creo merkt sich die letzte Einstellung, auch nach einem Neustart.
+              :prompt-text "Eine oder mehrere Flaechen waehlen, im Winkel zur Grundflaeche oder parallel daneben")
+    ;; Creo merkt sich die letzten Einstellungen, auch nach einem Neustart.
+    (spalt :value-type :length :title "Max. Spalt" :initial-value 1.0 :persistent-data-storage :simple
+           :prompt-text "Groesster Abstand zwischen den Bauteilen, bei dem noch eine Naht entsteht")
+    (versatz :value-type :length :title "Max. Versatz" :initial-value 1.0 :persistent-data-storage :simple
+             :prompt-text "Groesster Hoehenunterschied zwischen zwei parallelen Flaechen nebeneinander")
     (meldungen :value-type :boolean :indicator-type :square :title "Meldungen anzeigen"
                :initial-value t :persistent-data-storage :simple))
-  :ok-action '(kn-run dicke grund flaechen meldungen))
+  :ok-action '(kn-run dicke grund flaechen spalt versatz meldungen))
