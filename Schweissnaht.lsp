@@ -1,5 +1,5 @@
 ;; ======================================================================
-;; Schweissnaht V3_006 - Kehl- und V-Naehte fuer Creo Elements/Direct Modeling
+;; Schweissnaht V3_007 - Kehl- und V-Naehte fuer Creo Elements/Direct Modeling
 ;;
 ;; Bedienung: Nahtdicke a eingeben, Grundflaeche waehlen, eine oder mehrere
 ;; Flaechen waehlen, die mit der Grundflaeche verschweisst werden. Fertig.
@@ -1433,7 +1433,7 @@
               (kn-make-prism ta (kn-len shift) dir owner name path)
             (kn-make-loft ta tb path)))))
     (if (and ok (kn-solid-p path)) path
-      (progn (kn-log (format nil "Schweissnaht V3_006: Nahtstueck nicht erzeugt (~A)." *kn-error*))
+      (progn (kn-log (format nil "Schweissnaht V3_007: Nahtstueck nicht erzeugt (~A)." *kn-error*))
              (kn-delete path) nil))))
 
 ;; Bauteil von der Naht abziehen. Klappt das nicht, bleibt die Naht wie sie ist.
@@ -1571,9 +1571,9 @@
 
 (defun kn-restore (mode wp)
   (unless (eq mode (sd-inq-geometry-mode))
-    (sd-call-cmds (geometry_mode mode) :success t :failure (display "Schweissnaht V3_006: Geometriemodus bitte pruefen.")))
+    (sd-call-cmds (geometry_mode mode) :success t :failure (display "Schweissnaht V3_007: Geometriemodus bitte pruefen.")))
   (when (and wp (sd-pathname-to-obj wp))
-    (sd-call-cmds (current_wp wp) :success t :failure (display "Schweissnaht V3_006: Arbeitsebene bitte pruefen."))))
+    (sd-call-cmds (current_wp wp) :success t :failure (display "Schweissnaht V3_007: Arbeitsebene bitte pruefen."))))
 
 ;; SHOW schaltet Protokoll und Hinweise. Entsteht gar keine Naht, wird das
 ;; immer gemeldet.
@@ -1620,7 +1620,7 @@
             (kn-restore mode wp)))))
     (cond
       (made
-       (kn-log (format nil "Schweissnaht V3_006: erzeugt ~A" made))
+       (kn-log (format nil "Schweissnaht V3_007: erzeugt ~A" made))
        (when (and *kn-show* *kn-notes*) (sd-display-message (kn-message "Naht erzeugt. Hinweis:" *kn-notes*) :title "Schweissnaht"))
        t)
       (t (sd-display-error (kn-message "Keine Schweissnaht erzeugt:" *kn-notes*)) nil))))
@@ -1647,19 +1647,15 @@
            :persistent-data-storage :simple :prompt-text "Farbe der Naht, None = von Creo vorgegeben")
     (unterbrochen :value-type :boolean :indicator-type :square :title "Unterbrochene Naht"
                   :initial-value nil :persistent-data-storage :simple
-                  :after-input (kn-show-lengths))
+                  ;; Creo fuehrt das auch beim Einsetzen des gemerkten Wertes aus.
+                  :after-input (progn (sd-set-variable-status 'nahtlaenge :enable unterbrochen)
+                                      (sd-set-variable-status 'abstand :enable unterbrochen)))
     (nahtlaenge :value-type :positive-length :title "Nahtlaenge" :initial-value 50.0 :initial-enable nil
                 :persistent-data-storage :simple :prompt-text "Laenge der einzelnen Nahtstuecke")
     (abstand :value-type :positive-length :title "Abstand" :initial-value 50.0 :initial-enable nil
              :persistent-data-storage :simple :prompt-text "Freie Laenge zwischen zwei Nahtstuecken")
     (meldungen :value-type :boolean :indicator-type :square :title "Meldungen anzeigen"
                :initial-value t :persistent-data-storage :simple))
-  :local-functions
-  '((kn-show-lengths ()
-      (sd-set-variable-status 'nahtlaenge :enable unterbrochen)
-      (sd-set-variable-status 'abstand :enable unterbrochen)))
-  ;; Gemerkte Werte sind erst hier eingetragen.
-  :after-initialization-ui '(kn-show-lengths)
   :ok-action '(kn-run dicke grund flaechen spalt versatz farbe unterbrochen nahtlaenge abstand meldungen))
 
 ;; ----------------------------------------------------------------------

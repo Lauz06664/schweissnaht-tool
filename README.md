@@ -2,7 +2,7 @@
 
 Lisp-Dialog für Creo Elements/Direct Modeling, der Kehlnähte und V-Nähte als eigene 3D-Teile erzeugt.
 
-Aktuelle Version: **V3_006** ([Schweissnaht.lsp](Schweissnaht.lsp)). V3_001 läuft in Creo. Die Änderungen seitdem sind bisher nur außerhalb von Creo mit nachgebildeten Creo-Funktionen getestet.
+Aktuelle Version: **V3_007** ([Schweissnaht.lsp](Schweissnaht.lsp)). V3_001 läuft in Creo. Die Änderungen seitdem sind bisher nur außerhalb von Creo mit nachgebildeten Creo-Funktionen getestet.
 
 ## Bedienung
 
@@ -58,6 +58,7 @@ Dieser Teil ist noch nicht in Creo getestet. Umbenannte Nähte findet er nicht.
 
 ## Änderungen
 
+- **V3_007:** Fehler beim Öffnen des Dialogs behoben („KN-SHOW-LENGTHS is undefined“).
 - **V3_006:** Unterbrochene Naht mit Nahtlänge und Abstand, Farbe der Naht einstellbar, neues `SN` ist untrennbar (inseparable), Dialog für die Schraffur in Annotation.
 - **V3_005:** Naht auch bei Spalt an beiden Flächen, V-Naht für parallele Flächen nebeneinander, „Max. Spalt“ und „Max. Versatz“ im Dialog einstellbar.
 - **V3_004:** Protokoll und Hinweise nach dem Ausführen sind im Dialog abschaltbar.
