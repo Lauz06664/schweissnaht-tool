@@ -1,5 +1,5 @@
 ;; ======================================================================
-;; Schweissnaht V3_005 - Kehl- und V-Naehte fuer Creo Elements/Direct Modeling
+;; Schweissnaht V3_006 - Kehl- und V-Naehte fuer Creo Elements/Direct Modeling
 ;;
 ;; Bedienung: Nahtdicke a eingeben, Grundflaeche waehlen, eine oder mehrere
 ;; Flaechen waehlen, die mit der Grundflaeche verschweisst werden. Fertig.
@@ -18,6 +18,11 @@
 ;; Liegt eine Flaeche parallel neben der Grundflaeche (buendiger Stoss), entsteht
 ;; statt der Kehlnaht eine V-Naht entlang der Fuge.
 ;;
+;; Auf Wunsch wird die Naht unterbrochen: Nahtstuecke gleicher Laenge mit Abstand,
+;; an jedem Ende und an jeder Ecke liegt eine Naht.
+;;
+;; Zweiter Dialog (nur in Annotation): einheitliche Schraffur fuer alle Naehte.
+;;
 ;; Grundsatz: lieber eine Naht mit Hinweis als gar keine Naht.
 ;; Dateikodierung: nur ASCII-Zeichen verwenden.
 ;; ======================================================================
@@ -35,6 +40,9 @@
 (defvar *kn-loose* 0)          ; Stellen, die nur mit *KN-REACH* passen
 (defvar *kn-error* nil)        ; letzte Fehlermeldung von Creo
 (defvar *kn-parts* nil)        ; Pfade aller beteiligten Bauteile
+(defvar *kn-piece* nil)        ; Laenge der Nahtstuecke, NIL = durchgehende Naht
+(defvar *kn-space* 50.0d0)     ; Abstand zwischen den Nahtstuecken
+(defvar *kn-spaces* nil)       ; tatsaechlich verwendete Abstaende
 (defvar *kn-show* t)           ; Protokoll und Hinweise nach dem Ausfuehren anzeigen
 
 ;; Pruefpunkte liegen etwas neben der Kante, weil Creo auf dem Flaechenrand
@@ -419,10 +427,12 @@
 (defun kn-segment (curve range f0 f1)
   (let* ((fa (first range)) (fb (second range)) (len (* (second curve) (- fb fa)))
          (beside (kn-beside-p f0 f1)) (rim (min (* 0.05d0 (- fb fa)) (/ 0.1d0 (second curve))))
-         (gen (lambda (n)
-                (let ((secs nil))
+         (flip nil)
+         ;; Mit U und V (0..1 in Nahtrichtung) nur ein Teil des Stuecks.
+         (gen (lambda (n &optional (u 0.0d0) (v 1.0d0))
+                (let* ((secs nil) (ga (if flip (- 1.0d0 v) u)) (gb (if flip (- 1.0d0 u) v)))
                   (dotimes (i (1+ n))
-                    (let* ((f (+ fa (* (/ i (* 1.0d0 n)) (- fb fa)))) (e (funcall (first curve) f))
+                    (let* ((f (+ fa (* (+ ga (* (/ i (* 1.0d0 n)) (- gb ga))) (- fb fa)))) (e (funcall (first curve) f))
                            (s (cond (beside (kn-beside-section curve f (max (+ fa rim) (min (- fb rim) f)) f0 f1))
                                     ((first e) (kn-section (first e) f0 f1)))))
                       (when s (push s secs))))
@@ -432,6 +442,12 @@
                         (reverse secs)
                       secs)))))
          (secs (funcall gen 18)))
+    ;; Laeuft die Kante gegen die Nahtrichtung?
+    (when secs
+      (let ((e0 (first (funcall (first curve) fa))) (e1 (first (funcall (first curve) (+ fa (* 0.02d0 (- fb fa)))))))
+        (when (and e0 e1 (< (kn-dot (kn-sub e1 e0) (kn-t (if (< (kn-dist e0 (kn-root (first secs))) (kn-dist e0 (kn-root (first (last secs)))))
+                                                             (first secs) (first (last secs))))) 0.0d0))
+          (setq flip t))))
     (when (and secs (> (length secs) 12))
       (if (kn-line-p secs)
           (list :line (list (first secs) (first (last secs))) f1 nil gen len)
@@ -919,6 +935,136 @@
           (incf i))))
     (list segs joints)))
 
+;; ----------------------------------------------------------------------
+;; Unterbrochene Naht: einen Nahtzug in kurze Zuege teilen. Ein Zug ist dann
+;; (Nahtstuecke Verbindungen geschlossen Anfang-gerade Ende-gerade); gerade
+;; Enden liegen mitten in der Naht und werden nicht an Kanten angepasst.
+;; ----------------------------------------------------------------------
+(defun kn-seg-length (seg)
+  (case (kn-kind seg)
+    (:line (kn-dist (kn-root (kn-start seg)) (kn-root (kn-end seg))))
+    (:arc (let ((arc (kn-arc seg)))
+            (* (third arc) (kn-len (kn-across (kn-sub (kn-root (kn-start seg)) (first arc)) (second arc))))))
+    (t (let ((sum 0.0d0) (secs (funcall (nth 4 seg) 60)))
+         (loop while (cdr secs) do
+           (progn (incf sum (kn-dist (kn-root (first secs)) (kn-root (second secs)))) (setq secs (cdr secs))))
+         sum))))
+
+;; Raumkurve: Lage (0..1) zum Laengenanteil W
+(defun kn-free-place (seg w)
+  (let* ((secs (funcall (nth 4 seg) 60)) (n (1- (length secs))) (left (* w (kn-seg-length seg))) (i 0) (out nil))
+    (loop while (and (null out) (cdr secs)) do
+      (let ((d (kn-dist (kn-root (first secs)) (kn-root (second secs)))))
+        (if (and (> d 0.0d0) (<= left d)) (setq out (/ (+ i (/ left d)) (* 1.0d0 n)))
+          (setq left (- left d) i (1+ i) secs (cdr secs)))))
+    (or out 1.0d0)))
+
+;; Teil eines Nahtstuecks zwischen den Laengenanteilen U und V
+(defun kn-seg-part (seg u v)
+  (let ((len (* (- v u) (kn-seg-length seg))) (sa (kn-start seg)) (sb (kn-end seg)) (arc (kn-arc seg)))
+    (labels ((kn-at (w)
+               (cond ((<= w 0.0d0) sa)
+                     ((>= w 1.0d0) sb)
+                     (arc (kn-rotate-section sa (first arc) (second arc) (* w (third arc))))
+                     (t (cons (kn-mix (kn-root sa) (kn-root sb) w) (cdr sa)))))
+             (kn-row (n)
+               (let ((secs nil))
+                 (dotimes (i (1+ n)) (push (kn-at (+ u (* (/ i (* 1.0d0 n)) (- v u)))) secs))
+                 (reverse secs))))
+      (cond
+        ((and (<= u 0.0d0) (>= v 1.0d0)) seg)
+        ((eq (kn-kind seg) :free)
+         (let* ((gen (nth 4 seg)) (pu (kn-free-place seg u)) (pv (kn-free-place seg v))
+                (part (lambda (n) (funcall gen n pu pv))))
+           (list :free (funcall part (kn-free-count (funcall part 18) len)) (kn-seg-face seg) nil part len)))
+        (t (list (kn-kind seg) (list (kn-at u) (kn-at v)) (kn-seg-face seg)
+                 (and arc (list (first arc) (second arc) (* (- v u) (third arc)))) #'kn-row len))))))
+
+;; Zug zwischen den Laengen FROM und TO
+(defun kn-chain-part (segs joints from to square-a square-b)
+  (let ((p 0.0d0) (out nil) (jts nil) (js joints) (before nil))
+    (dolist (s segs)
+      (let* ((len (kn-seg-length s)) (u (max 0.0d0 (/ (- from p) len))) (v (min 1.0d0 (/ (- to p) len))))
+        (when (< u 1.0d-6) (setq u 0.0d0))
+        (when (> v 0.999999d0) (setq v 1.0d0))
+        ;; Winzige Reste an den Enden weglassen, ganze Stuecke nie.
+        (when (or (and (= u 0.0d0) (= v 1.0d0)) (> (* (- v u) len) 0.3d0))
+          (when out (push before jts))
+          (push (kn-seg-part s u v) out))
+        (setq p (+ p len) before (first js) js (cdr js))))
+    (list (reverse out) (reverse (cons nil jts)) nil square-a square-b)))
+
+;; Anfaenge der Nahtstuecke auf einer Strecke der Laenge LEN, oder NIL fuer eine
+;; durchgehende Naht. Die Nahtlaenge gilt genau, der Abstand wird angepasst,
+;; damit an beiden Enden eine Naht liegt.
+(defun kn-spread (len closed)
+  (let* ((l *kn-piece*) (g *kn-space*) (least (if closed 1 2)) (best nil) (count 0)
+         (n0 (max least (floor (/ (if closed len (+ len g)) (+ l g))))))
+    (dolist (n (list n0 (1+ n0)))
+      (let ((x (if closed (- (/ len n) l) (/ (- len (* n l)) (- n 1.0d0)))))
+        (when (and (>= x (* 0.25d0 g)) (or (null best) (< (abs (- x g)) (abs (- best g))))) (setq best x count n))))
+    (cond
+      ((null best) (kn-note "Unterbrochene Naht: Eine Seite ist dafuer zu kurz. Dort ist die Naht durchgehend.") nil)
+      ((> count 200) (kn-note "Unterbrochene Naht: Das waeren mehr als 200 Stuecke. Die Naht ist durchgehend.") nil)
+      (t (push best *kn-spaces*)
+         (let ((out nil)) (dotimes (i count) (push (* i (+ l best)) out)) (reverse out))))))
+
+(defun kn-divide (chain)
+  (if (null *kn-piece*) (list chain)
+    (let* ((data (kn-merge-all (first chain) (second chain))) (segs (first data)) (joints (second data))
+           (closed (third chain)) (total 0.0d0) (from 0.0d0) (spans nil) (js nil))
+      (labels ((kn-corner-p (j) (and j (not (member (first j) '(:smooth :bridge)))))
+               ;; Stuecke, die sich an einer Ecke treffen, bilden einen Zug.
+               (kn-span (a b)
+                 (if (and spans (< (- a (second (first spans))) 0.001d0)) (setf (second (first spans)) b)
+                   (push (list a b) spans)))
+               (kn-side (a b)
+                 (let ((starts (kn-spread (- b a) nil)))
+                   (if starts (dolist (x starts) (kn-span (+ a x) (+ a x *kn-piece*))) (kn-span a b)))))
+        ;; Geschlossener Zug mit Ecken: an einer Ecke beginnen.
+        (when (and closed (some #'kn-corner-p joints))
+          (loop while (not (kn-corner-p (first (last joints)))) do
+            (setq segs (append (cdr segs) (list (first segs))) joints (append (cdr joints) (list (first joints))))))
+        (dolist (s segs) (incf total (kn-seg-length s)))
+        (if (and closed (not (some #'kn-corner-p joints)))
+            ;; Rundum glatt, z.B. Rohr: ein Stueck mittig auf der laengsten Seite.
+            (let ((starts (kn-spread total t)) (p 0.0d0) (best 0.0d0) (x0 0.0d0))
+              (dolist (s segs)
+                (let ((len (kn-seg-length s)))
+                  (when (> len (+ best 0.001d0)) (setq best len x0 (+ p (* 0.5d0 (- len *kn-piece*)))))
+                  (incf p len)))
+              (when (or (< x0 0.0d0) (null (cdr segs))) (setq x0 0.0d0))
+              (if starts (dolist (x starts) (push (list (+ x0 x) (+ x0 x *kn-piece*)) spans))
+                (push (list 0.0d0 total) spans)))
+          (let ((p 0.0d0))
+            (setq js joints)
+            (dolist (s segs)
+              (incf p (kn-seg-length s))
+              (when (or (null (cdr js)) (kn-corner-p (first js))) (kn-side from p) (setq from p))
+              (setq js (cdr js)))
+            ;; Letztes und erstes Stueck treffen sich an der Anfangsecke.
+            (when (and closed (cdr spans))
+              (setf (second (first spans)) (+ total (second (first (last spans)))))
+              (setq spans (butlast spans)))))
+        (if (and (null (cdr spans)) (> (- (second (first spans)) (first (first spans))) (- total 0.001d0)))
+            (list chain)
+          (progn
+            (when closed (setq segs (append segs segs) joints (append joints joints)))
+            (mapcar (lambda (span)
+                      (kn-chain-part segs joints (first span) (second span)
+                                     (or closed (> (first span) 0.001d0)) (or closed (< (second span) (- total 0.001d0)))))
+                    (reverse spans))))))))
+
+;; Hinweis, wenn der eingegebene Abstand nicht aufgeht
+(defun kn-space-note ()
+  (when *kn-spaces*
+    (let ((lo (apply #'min *kn-spaces*)) (hi (apply #'max *kn-spaces*)))
+      (when (> (max (- hi *kn-space*) (- *kn-space* lo)) 0.05d0)
+        (kn-note
+          (if (< (- hi lo) 0.05d0)
+              (format nil "Unterbrochene Naht: Abstand auf ~,1F mm angepasst, damit es an den Enden aufgeht." lo)
+            (format nil "Unterbrochene Naht: Abstand auf ~,1F bis ~,1F mm angepasst, damit es an den Enden aufgeht." lo hi)))))))
+
 ;; Ein Nahtzug: (Koerper Teile-zum-Abziehen Hilfskoerper-zum-Abziehen)
 (defun kn-plan-chain (chain f0 a)
   (let* ((segs (first chain)) (joints (second chain)) (closed (third chain)) (n (length segs))
@@ -941,9 +1087,8 @@
       (setq h 0.0d0)
       (dolist (s segs) (dolist (x (kn-sections s)) (setq h (max h (kn-height x a))))))
     ;; Freie Enden an die Flaechenkanten anpassen.
-    (unless closed
-      (setq first-tri (kn-trim-end (first segs) f0 a h nil)
-            last-tri (kn-trim-end (first (last segs)) f0 a h t)))
+    (unless (or closed (fourth chain)) (setq first-tri (kn-trim-end (first segs) f0 a h nil)))
+    (unless (or closed (fifth chain)) (setq last-tri (kn-trim-end (first (last segs)) f0 a h t)))
     (setq over (some (lambda (s)
                        (and (not (eq (kn-kind s) :line))
                             (kn-curve-over-p s segs f0 a
@@ -1159,8 +1304,8 @@
     (when (< least (- best 0.04d0)) (kn-note "Die Naht steht stellenweise ueber eine Flaechenkante ueber."))
     (dotimes (i n) (setf (aref starts i) nil (aref ends i) nil))
     (unless closed
-      (setf (aref starts 0) (kn-beside-end (first segs) f0 a nil)
-            (aref ends (1- n)) (kn-beside-end (nth (1- n) segs) f0 a t)))
+      (unless (fourth chain) (setf (aref starts 0) (kn-beside-end (first segs) f0 a nil)))
+      (unless (fifth chain) (setf (aref ends (1- n)) (kn-beside-end (nth (1- n) segs) f0 a t))))
     (dotimes (i n)
       (let ((jt (nth i joints)) (k (mod (1+ i) n)))
         (when (and jt (or closed (< i (1- n))) (eq (first jt) :corner))
@@ -1288,7 +1433,7 @@
               (kn-make-prism ta (kn-len shift) dir owner name path)
             (kn-make-loft ta tb path)))))
     (if (and ok (kn-solid-p path)) path
-      (progn (kn-log (format nil "Schweissnaht V3_005: Nahtstueck nicht erzeugt (~A)." *kn-error*))
+      (progn (kn-log (format nil "Schweissnaht V3_006: Nahtstueck nicht erzeugt (~A)." *kn-error*))
              (kn-delete path) nil))))
 
 ;; Bauteil von der Naht abziehen. Klappt das nicht, bleibt die Naht wie sie ist.
@@ -1355,6 +1500,17 @@
       ((and (kn-do (create_assembly :name "SN" :owner owner)) (sd-pathname-to-obj path)) path)
       (t (kn-note (format nil "Baugruppe ~A konnte nicht angelegt werden. Naht abgelegt in: ~A" path owner)) owner))))
 
+;; SN wird eine untrennbare Baugruppe (inseparable): Creo speichert sie dann mit
+;; allen Naehten als eine Einheit. Nur bei neu angelegtem SN.
+(defun kn-mark-assembly (path)
+  (unless (kn-do (set_inseparable :master path))
+    (kn-note (format nil "Baugruppe ~A konnte nicht als untrennbar (inseparable) gekennzeichnet werden." path))))
+
+(defun kn-color-parts (paths color)
+  (let ((rgb (sd-color-to-rgb color)))
+    (unless (every (lambda (p) (kn-do (set_part_inst_color :parts p :color :rgb rgb))) paths)
+      (kn-note "Die Farbe konnte nicht zugewiesen werden."))))
+
 (defun kn-writable-p (owner)
   (or (equal owner "/")
       (let ((obj (sd-pathname-to-obj owner)))
@@ -1397,12 +1553,15 @@
               ((and (kn-cylinder-p f1) (< (sixth f1) 1.0d0)) nil)
               (t (when (kn-beside-p f0 f1) (setq *kn-why* :beside))
                  (kn-note (kn-why-text nr))))))))
-    (dolist (chain (kn-chains segs f0 #'kn-joint))
-      (let ((plan (kn-plan-chain chain f0 a)))
-        (when (first plan) (push plan plans))))
-    (dolist (chain (kn-chains flush f0 #'kn-beside-joint))
-      (let ((plan (kn-plan-beside chain f0 a)))
-        (when (first plan) (push plan plans))))
+    (dolist (whole (kn-chains segs f0 #'kn-joint))
+      (dolist (chain (kn-divide whole))
+        (let ((plan (kn-plan-chain chain f0 a)))
+          (when (first plan) (push plan plans)))))
+    (dolist (whole (kn-chains flush f0 #'kn-beside-joint))
+      (dolist (chain (kn-divide whole))
+        (let ((plan (kn-plan-beside chain f0 a)))
+          (when (first plan) (push plan plans)))))
+    (kn-space-note)
     (list (reverse plans) paths)))
 
 (defun kn-message (head notes)
@@ -1412,13 +1571,15 @@
 
 (defun kn-restore (mode wp)
   (unless (eq mode (sd-inq-geometry-mode))
-    (sd-call-cmds (geometry_mode mode) :success t :failure (display "Schweissnaht V3_005: Geometriemodus bitte pruefen.")))
+    (sd-call-cmds (geometry_mode mode) :success t :failure (display "Schweissnaht V3_006: Geometriemodus bitte pruefen.")))
   (when (and wp (sd-pathname-to-obj wp))
-    (sd-call-cmds (current_wp wp) :success t :failure (display "Schweissnaht V3_005: Arbeitsebene bitte pruefen."))))
+    (sd-call-cmds (current_wp wp) :success t :failure (display "Schweissnaht V3_006: Arbeitsebene bitte pruefen."))))
 
 ;; SHOW schaltet Protokoll und Hinweise. Entsteht gar keine Naht, wird das
 ;; immer gemeldet.
-(defun kn-run (a base others gap level show)
+;; COLOR ist NIL oder eine Creo-Farbnummer. Mit BROKEN wird die Naht unterbrochen:
+;; Stuecke der Laenge PIECE mit Abstand SPACE.
+(defun kn-run (a base others gap level color broken piece space show)
   (let* ((*kn-show* show) (*kn-notes* nil) (*kn-why* nil) (*kn-error* nil) (a (* 1.0d0 a))
          (*kn-a* a)
          ;; 0.01 Zugabe, damit ein Spalt genau in Hoehe der Grenze noch zaehlt.
@@ -1426,7 +1587,11 @@
          (others (if (listp others) others (list others)))
          (mode (sd-inq-geometry-mode))
          (wp (let ((w (sd-inq-curr-wp))) (and w (sd-inq-obj-pathname w))))
-         (cp nil) (made nil) (done nil))
+         (*kn-piece* (and broken piece (* 1.0d0 piece))) (*kn-space* (* 1.0d0 (or space 0.0d0))) (*kn-spaces* nil)
+         (cp nil) (made nil) (done nil) (place nil) (fresh nil))
+    (when (and broken (not (and *kn-piece* (> *kn-piece* 0.5d0) (> *kn-space* 0.5d0))))
+      (sd-display-error "Unterbrochene Naht: Bitte Nahtlaenge und Abstand groesser als 0.5 mm eingeben.")
+      (return-from kn-run nil))
     (unless (and (> a 0.0d0) base others)
       (sd-display-error "Bitte Nahtdicke, Grundflaeche und mindestens eine Flaeche angeben.")
       (return-from kn-run nil))
@@ -1438,16 +1603,24 @@
         (unwind-protect
             (progn
               (when (or (eq mode :real) (kn-do (geometry_mode :real)))
-                (setq owner (kn-weld-assembly owner))
-                (dolist (plan plans) (setq made (append made (kn-build plan owner)))))
-              (unless made (kn-note (format nil "Creo konnte den Nahtkoerper nicht erzeugen: ~A" *kn-error*)))
-              (setq done made))
+                (setq fresh (not (sd-pathname-to-obj (kn-child owner "SN"))) place (kn-weld-assembly owner))
+                (dolist (plan plans) (setq made (append made (kn-build plan place))))
+                ;; Nimmt ein vorhandenes, untrennbares SN keine Naht an, liegt sie daneben.
+                (when (and (null made) (not fresh) (not (equal place owner)) (fboundp 'sd-inq-inseparable-p)
+                           (sd-inq-inseparable-p (sd-pathname-to-obj place)))
+                  (dolist (plan plans) (setq made (append made (kn-build plan owner))))
+                  (when made (kn-note (format nil "In ~A konnte keine Naht angelegt werden. Naht abgelegt in: ~A" place owner))))
+                ;; Ab hier bleibt die Naht, auch wenn Farbe oder Kennzeichnung scheitern.
+                (setq done made)
+                (when (and made color) (kn-color-parts made color))
+                (when (and made fresh (not (equal place owner))) (kn-mark-assembly place)))
+              (unless made (kn-note (format nil "Creo konnte den Nahtkoerper nicht erzeugen: ~A" *kn-error*))))
           (progn
             (unless done (when cp (sd-return-to-model-checkpoint cp)))
             (kn-restore mode wp)))))
     (cond
       (made
-       (kn-log (format nil "Schweissnaht V3_005: erzeugt ~A" made))
+       (kn-log (format nil "Schweissnaht V3_006: erzeugt ~A" made))
        (when (and *kn-show* *kn-notes*) (sd-display-message (kn-message "Naht erzeugt. Hinweis:" *kn-notes*) :title "Schweissnaht"))
        t)
       (t (sd-display-error (kn-message "Keine Schweissnaht erzeugt:" *kn-notes*)) nil))))
@@ -1469,6 +1642,101 @@
            :prompt-text "Groesster Abstand zwischen den Bauteilen, bei dem noch eine Naht entsteht")
     (versatz :value-type :length :title "Max. Versatz" :initial-value 1.0 :persistent-data-storage :simple
              :prompt-text "Groesster Hoehenunterschied zwischen zwei parallelen Flaechen nebeneinander")
+    ;; Die Farbe NIL heisst: wie von Creo vorgegeben.
+    (farbe :value-type :rgb-color :title "Farbe" :initial-value nil :initial-optional t :include-none-item t
+           :persistent-data-storage :simple :prompt-text "Farbe der Naht, None = von Creo vorgegeben")
+    (unterbrochen :value-type :boolean :indicator-type :square :title "Unterbrochene Naht"
+                  :initial-value nil :persistent-data-storage :simple
+                  :after-input (kn-show-lengths))
+    (nahtlaenge :value-type :positive-length :title "Nahtlaenge" :initial-value 50.0 :initial-enable nil
+                :persistent-data-storage :simple :prompt-text "Laenge der einzelnen Nahtstuecke")
+    (abstand :value-type :positive-length :title "Abstand" :initial-value 50.0 :initial-enable nil
+             :persistent-data-storage :simple :prompt-text "Freie Laenge zwischen zwei Nahtstuecken")
     (meldungen :value-type :boolean :indicator-type :square :title "Meldungen anzeigen"
                :initial-value t :persistent-data-storage :simple))
-  :ok-action '(kn-run dicke grund flaechen spalt versatz meldungen))
+  :local-functions
+  '((kn-show-lengths ()
+      (sd-set-variable-status 'nahtlaenge :enable unterbrochen)
+      (sd-set-variable-status 'abstand :enable unterbrochen)))
+  ;; Gemerkte Werte sind erst hier eingetragen.
+  :after-initialization-ui '(kn-show-lengths)
+  :ok-action '(kn-run dicke grund flaechen spalt versatz farbe unterbrochen nahtlaenge abstand meldungen))
+
+;; ----------------------------------------------------------------------
+;; Annotation: gleiche Schraffur fuer alle Schweissnaehte
+;; Creo kennt keine feste Schraffur je Teil. Deshalb werden die Teile, deren
+;; Name mit Schweissnaht_ beginnt, in der Zeichnung gesucht und umgestellt.
+;; ----------------------------------------------------------------------
+;; Makros fuer Creo Elements/Direct Drafting. Winkel in rad, Abstand in mm auf dem
+;; Blatt, Farbe als r,g,b oder 0.
+(defparameter *kn-hatch-macros*
+  (list
+    ;; Ein Teil umstellen. Der Abstand gilt auf dem Blatt, also durch den Massstab
+    ;; der Ansicht teilen, wie es Creo selbst macht.
+    (concatenate 'string
+      "DEFINE Kn_hatch_part PARAMETER Kn_u PARAMETER Kn_a PARAMETER Kn_d PARAMETER Kn_c"
+      " LET View_scale_factor 1 TRAP_ERROR Get_view_scale_for_hatch Kn_u"
+      " IF (CHECK_ERROR) LET View_scale_factor 1 END_IF"
+      " EDIT_PART Kn_u CHANGE_HATCH_ANGLE Kn_a ALL END"
+      " CHANGE_HATCH_DIST (Kn_d / View_scale_factor) ALL END"
+      " IF ((TYPE Kn_c) = PNT3) CHANGE_HATCH_COLOR RGB_COLOR Kn_c ALL END END_IF END_DEFINE")
+    ;; Zeile der Teileliste, z.B. "   Schweissnaht_1 [~3572] [1:10]"
+    (concatenate 'string
+      "DEFINE Kn_hatch_row PARAMETER Kn_s PARAMETER Kn_a PARAMETER Kn_d PARAMETER Kn_c"
+      " LOCAL Kn_p LOCAL Kn_t"
+      " IF ((POS Kn_s 'Schweissnaht_') > 0) LET Kn_p (POS Kn_s '[~')"
+      " LET Kn_t (SUBSTR Kn_s (Kn_p + 1) ((LEN Kn_s) - Kn_p))"
+      " LET Kn_t (SUBSTR Kn_t 1 ((POS Kn_t ']') - 1))"
+      " Kn_hatch_part Kn_t Kn_a Kn_d Kn_c END_IF END_DEFINE")
+    (concatenate 'string
+      "DEFINE Kn_hatch_all PARAMETER Kn_a PARAMETER Kn_d PARAMETER Kn_c"
+      " LOCAL Kn_old LOCAL Kn_n LOCAL Kn_x LOCAL Kn_y"
+      " INQ_PART NO_UNIQUE_LIST '.' LET Kn_old (INQ 302)"
+      " INQ_ENV 6 LET Kn_y (Kn_d / (INQ 2)) LET Kn_x (Kn_a / (INQ 3))"
+      " PARTS_LIST_FORMAT ENHANCED PARTS_LIST TREE LTAB 'kn_parts' LET Kn_n (LTAB_ROWS 'kn_parts')"
+      " WHILE (Kn_n > 0) Kn_hatch_row (READ_LTAB 'kn_parts' Kn_n 1) Kn_x Kn_y Kn_c"
+      " LET Kn_n (Kn_n - 1) END_WHILE EDIT_PART Kn_old END_DEFINE")))
+
+(defun kn-hatch-command (angle dist color)
+  (let ((rgb (and color (sd-color-to-rgb color))))
+    (format nil "Kn_hatch_all ~,6F ~,6F ~A" (kn-rad angle) dist
+            (if rgb (format nil "~,4F,~,4F,~,4F" (gpnt3d_x rgb) (gpnt3d_y rgb) (gpnt3d_z rgb)) "0"))))
+
+;; Schraffur aller Naehte der Zeichnung setzen; liefert T, wenn die Befehle
+;; abgeschickt wurden.
+(defun kn-hatch (angle dist color)
+  (when (and (fboundp 'sd-execute-annotator-command) (fboundp 'sd-am-inq-all-sheets) (sd-am-inq-all-sheets))
+    (dolist (cmd (append *kn-hatch-macros* (list (kn-hatch-command angle dist color))) t)
+      (sd-execute-annotator-command :cmd cmd))))
+
+(defun kn-hatch-run (angle dist color)
+  (cond
+    ((not (and angle dist (> dist 0.0))) (sd-display-error "Bitte Winkel und Abstand der Schraffur eingeben.") nil)
+    ((kn-hatch angle dist color) t)
+    (t (sd-display-error "Bitte zuerst in Annotation eine Zeichnung oeffnen.") nil)))
+
+;; Nach jeder Aktualisierung einer Ansicht, wenn im Dialog so eingestellt.
+(defun kn-hatch-event (&rest args)
+  (declare (ignore args))
+  (labels ((kn-stored (name default) (sd-get-pds-variable-value 'schweissnaht_schraffur nil name default)))
+    (when (kn-stored 'automatisch nil)
+      (kn-hatch (kn-stored 'winkel 45.0) (kn-stored 'linien 1.0) (kn-stored 'farbe nil)))))
+
+(when (fboundp 'sd-subscribe-event)
+  (dolist (event '("*DOCU-POST-UPDATE-VIEW-EVENT*" "*DOCU-POST-UPDATE-ALL-EVENT*"))
+    (sd-unsubscribe-event event 'kn-hatch-event)
+    (sd-subscribe-event event 'kn-hatch-event)))
+
+(sd-defdialog 'schweissnaht_schraffur
+  :dialog-title "Schraffur der Naehte"
+  :module "ANNOTATION"
+  :toolbox-button t
+  :variables
+  '((winkel :value-type :number :title "Winkel (Grad)" :initial-value 45.0 :persistent-data-storage :simple)
+    (linien :value-type :positive-length :title "Linienabstand" :initial-value 1.0 :persistent-data-storage :simple
+            :prompt-text "Abstand der Schraffurlinien auf dem Blatt")
+    (farbe :value-type :rgb-color :title "Farbe" :initial-value nil :initial-optional t :include-none-item t
+           :persistent-data-storage :simple :prompt-text "Farbe der Schraffur, None = nicht aendern")
+    (automatisch :value-type :boolean :indicator-type :square :title "Immer nach dem Aktualisieren"
+                 :initial-value nil :persistent-data-storage :simple))
+  :ok-action '(kn-hatch-run winkel linien farbe))
