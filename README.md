@@ -2,7 +2,7 @@
 
 Lisp-Dialog für Creo Elements/Direct Modeling, der Kehlnähte und V-Nähte als eigene 3D-Teile erzeugt.
 
-Aktuelle Version: **V3_007** ([Schweissnaht.lsp](Schweissnaht.lsp)). V3_001 läuft in Creo. Die Änderungen seitdem sind bisher nur außerhalb von Creo mit nachgebildeten Creo-Funktionen getestet.
+Aktuelle Version: **V3_008** ([Schweissnaht.lsp](Schweissnaht.lsp)). Kehl- und V-Nähte sind in Creo im Einsatz. Die Neuerungen von V3_008 und die Schraffur in Annotation sind bisher nur außerhalb von Creo mit nachgebildeten Creo-Funktionen getestet.
 
 ## Bedienung
 
@@ -19,6 +19,9 @@ Für eine Naht genügen die ersten drei Eingaben. Die übrigen sind Einstellunge
 | Unterbrochene Naht | Naht in Stücken statt durchgehend, Voreinstellung aus |
 | Nahtlaenge | Länge der einzelnen Nahtstücke, nur bei unterbrochener Naht, Voreinstellung 50 mm |
 | Abstand | Freie Länge zwischen zwei Nahtstücken, nur bei unterbrochener Naht, Voreinstellung 50 mm |
+| Nahtzug schliessen | Bei mehreren Flächen fehlende Flächen ergänzen und überstehende Naht entfernen, Voreinstellung ein |
+| Realistische Darstellung | Raupen auf der Naht darstellen, Voreinstellung aus |
+| Fase erstellen | Bei V-Nähten das Material der Bleche entfernen, das in der Naht liegt, Voreinstellung aus |
 | Meldungen anzeigen | Protokoll und Hinweise nach dem Ausführen anzeigen, Voreinstellung ein |
 
 Grundfläche und Flächen dürfen eben oder gebogen sein und beliebig im Raum liegen.
@@ -28,7 +31,13 @@ Grundfläche und Flächen dürfen eben oder gebogen sein und beliebig im Raum li
 - **Verbundene Naht:** Treffen sich die Nähte mehrerer Flächen, entsteht ein durchgehendes Teil. Außenecken laufen als Kreisbogen um die Ecke (bei 90° ein Viertelkreis), Innenecken werden auf Gehrung verbunden.
 - **Bündige Enden:** Läuft die Kante der Platte oder des Blechs schräg zur Naht, schließt die Naht bündig mit dieser Kante ab.
 - **Gebogene Bleche:** Ist die Naht in der Innenecke größer als der Biegeradius, wird die Rundung voll ausgefüllt.
-- **V-Naht:** Liegt eine Fläche parallel neben der Grundfläche (bündiger Stoß), entsteht entlang der Fuge eine V-Naht, auch um Ecken. Sie ist a tief und oben 2 · a breit und liegt im Material. Die Bauteile werden nicht ausgeschnitten.
+- **V-Naht:** Liegt eine Fläche parallel neben der Grundfläche (bündiger Stoß), entsteht entlang der Fuge eine V-Naht, auch um Ecken. Sie ist a tief und oben 2 · a breit und liegt im Material. Ausgeschnitten werden die Bleche nur mit „Fase erstellen“.
+- **Nahtzug schliessen:** Sind mehrere Flächen gewählt, sucht das Tool an den freien Nahtenden nach vergessenen Flächen derselben Bauteile, zum Beispiel Biegeradien oder Stirnseiten, und schweißt sie mit.
+  - Ergänzt wird nur, was eine Lücke ganz schließt. Eine einzelne Fläche darf höchstens so lang sein wie die gewählten Nähte zusammen, mehrere hintereinander höchstens halb so lang.
+  - Läuft eine Naht auf einer Fläche über die Ecke hinaus weiter, an der der Nahtzug abbiegt, wird dieses Stück entfernt.
+  - Bei nur einer gewählten Fläche passiert nichts davon. Wer genau die gewählten Flächen schweißen will, schaltet den Haken aus.
+- **Realistische Darstellung:** Die Sichtfläche der Naht bekommt flache Schuppen mit bogenförmiger Kante, höchstens 10 % der Nahtdicke tief. V-Nähte stehen dafür um ein Achtel von a über das Blech. Eckbögen, sehr kurze Stücke und enge Rundungen bleiben glatt. Es entstehen höchstens etwa 150 Bögen je Aufruf, bei sehr langen Nähten wird der Abstand größer. Das Erzeugen dauert damit länger.
+- **Fase erstellen:** Die Nut der V-Naht wird von den Blechen abgezogen. Das ändert die Bauteile selbst. Ist ein Blech mehrfach verbaut, gilt die Fase für alle Exemplare, und das Tool meldet das. Schreibgeschützte Teile bleiben unverändert.
 - **Unterbrochene Naht:** An jedem Ende und an beiden Seiten jeder Ecke liegt ein Nahtstück. Die Nahtlänge gilt genau. Der Abstand wird so angepasst, dass es aufgeht, und das Tool meldet den verwendeten Wert. Ist eine Seite für zwei Stücke zu kurz, wird sie durchgehend geschweißt. Jedes Stück ist ein eigenes Teil; Stücke, die sich an einer Ecke treffen, bilden zusammen eines.
 - **Schräge Teile:** Der Winkel zwischen den Flächen darf 25° bis 155° betragen. Das Profil passt sich an.
 - **Spalt:** Ein Spalt bis „Max. Spalt“ wird überbrückt, auch wenn sich zwei Bleche nur an den Ecken fast berühren. Ist die Naht dafür zu klein, meldet das Tool das.
@@ -58,6 +67,7 @@ Dieser Teil ist noch nicht in Creo getestet. Umbenannte Nähte findet er nicht.
 
 ## Änderungen
 
+- **V3_008:** Nahtzug wird bei mehreren Flächen geschlossen (fehlende Flächen ergänzt, Überstand entfernt), realistische Darstellung mit Raupen, Fase an den Blechen bei V-Nähten.
 - **V3_007:** Fehler beim Öffnen des Dialogs behoben („KN-SHOW-LENGTHS is undefined“).
 - **V3_006:** Unterbrochene Naht mit Nahtlänge und Abstand, Farbe der Naht einstellbar, neues `SN` ist untrennbar (inseparable), Dialog für die Schraffur in Annotation.
 - **V3_005:** Naht auch bei Spalt an beiden Flächen, V-Naht für parallele Flächen nebeneinander, „Max. Spalt“ und „Max. Versatz“ im Dialog einstellbar.
