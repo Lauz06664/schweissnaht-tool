@@ -2,15 +2,17 @@
 
 Lisp-Dialog für Creo Elements/Direct Modeling, der Kehlnähte und V-Nähte als eigene 3D-Teile erzeugt.
 
-Aktuelle Version: **V3_009** ([Schweissnaht.lsp](Schweissnaht.lsp)). Kehl- und V-Nähte sind in Creo im Einsatz. Die Neuerungen ab V3_008 und die Schraffur in Annotation sind bisher nur außerhalb von Creo mit nachgebildeten Creo-Funktionen getestet.
+Aktuelle Version: **V3_010** ([Schweissnaht.lsp](Schweissnaht.lsp)). Kehl- und V-Nähte sind in Creo im Einsatz. Die Neuerungen ab V3_008 und die Schraffur in Annotation sind bisher nur außerhalb von Creo mit nachgebildeten Creo-Funktionen getestet.
 
 ## Bedienung
 
-Für eine Naht genügen die ersten drei Eingaben. Die übrigen sind Einstellungen, die sich Creo merkt:
+Für eine Naht genügen Nahtdicke, Grundfläche und Flächen. Statt der Flächen kann man mit „Ganze Baugruppe“ alles auf einmal schweißen. Die übrigen Eingaben sind Einstellungen, die sich Creo merkt:
 
 | Eingabe | Bedeutung |
 |---|---|
 | Nahtdicke a | a-Maß der Kehlnaht oder Tiefe der V-Naht, Voreinstellung 3,0 mm |
+| Ganze Baugruppe | Alle Bauteile einer Baugruppe verschweißen, die sich berühren. Der Haken gilt nur für einen Aufruf |
+| Baugruppe | Die Baugruppe dafür, nur bei „Ganze Baugruppe“. Grundfläche und Flächen entfallen dann |
 | Grundflaeche | Die Fläche, auf die geschweißt wird |
 | Flaechen | Eine oder mehrere Flächen, die mit der Grundfläche verschweißt werden |
 | Max. Spalt | Größter Abstand zwischen den Bauteilen, bei dem noch eine Naht entsteht, Voreinstellung 1,0 mm |
@@ -26,6 +28,22 @@ Für eine Naht genügen die ersten drei Eingaben. Die übrigen sind Einstellunge
 
 Grundfläche und Flächen dürfen eben oder gebogen sein und beliebig im Raum liegen.
 
+## Ganze Baugruppe schweißen
+
+1. Nahtdicke eingeben und „Ganze Baugruppe“ anhaken.
+2. Die Baugruppe wählen und bestätigen.
+
+Das Tool sucht alle Stellen, an denen sich zwei Bauteile berühren oder höchstens „Max. Spalt“ auseinander liegen, auch in Unterbaugruppen, und schweißt sie mit derselben Nahtdicke. Die übrigen Einstellungen gelten wie sonst. Alle Nähte liegen danach in `SN` der gewählten Baugruppe. Bei vielen Teilen kann das eine Weile dauern.
+
+Nicht geschweißt wird:
+
+- wo man mit dem Brenner nicht hinkommt, zum Beispiel innen in Rohren oder in engen Hohlräumen,
+- in Bohrungen bis 30 mm Durchmesser,
+- an Teilen, deren Name nach Schraube, Mutter oder Scheibe klingt (`schraube`, `mutter`, `unterleg`, `federring`, `sicherungsring`, `screw`, `washer`),
+- wo schon eine Naht des Tools liegt. Man kann den Befehl also später noch einmal ausführen, zum Beispiel nach dem Löschen einzelner Nähte.
+
+Das Tool weiß nicht, welche Teile wirklich verschweißt werden. Auch verschraubte oder nur aufliegende Bleche bekommen Nähte. Überzählige Nähte einfach löschen oder nur eine Unterbaugruppe wählen.
+
 ## Was das Tool macht
 
 - **Verbundene Naht:** Treffen sich die Nähte mehrerer Flächen, entsteht ein durchgehendes Teil. Außenecken laufen als Kreisbogen um die Ecke (bei 90° ein Viertelkreis), Innenecken werden auf Gehrung verbunden.
@@ -39,7 +57,7 @@ Grundfläche und Flächen dürfen eben oder gebogen sein und beliebig im Raum li
   - Ergänzt wird nur, was eine Lücke ganz schließt. Eine einzelne Fläche darf höchstens so lang sein wie die gewählten Nähte zusammen, mehrere hintereinander höchstens halb so lang.
   - Läuft eine Naht auf einer Fläche über die Ecke hinaus weiter, an der der Nahtzug abbiegt, wird dieses Stück entfernt.
   - Bei nur einer gewählten Fläche passiert nichts davon. Wer genau die gewählten Flächen schweißen will, schaltet den Haken aus.
-- **Realistische Darstellung:** Die Sichtfläche der Naht bekommt flache Schuppen mit bogenförmiger Kante, höchstens 10 % der Nahtdicke tief. V-Nähte stehen dafür um ein Achtel von a über das Blech. Eckbögen, sehr kurze Stücke und enge Rundungen bleiben glatt. Es entstehen höchstens etwa 150 Bögen je Aufruf, bei sehr langen Nähten wird der Abstand größer. Das Erzeugen dauert damit länger.
+- **Realistische Darstellung:** Die Sichtfläche der Naht bekommt flache Schuppen mit bogenförmiger Kante, höchstens 10 % der Nahtdicke tief. V-Nähte stehen dafür um ein Achtel von a über das Blech. Eckbögen, sehr kurze Stücke und enge Rundungen bleiben glatt. Es entstehen höchstens etwa 150 Bögen je Aufruf, bei einer ganzen Baugruppe 450. Bei sehr langen Nähten wird der Abstand größer. Das Erzeugen dauert damit länger.
 - **Fase erstellen:** Die Nut der V-Naht oder Ecknaht wird von den Blechen abgezogen. Das ändert die Bauteile selbst. Ist ein Blech mehrfach verbaut, gilt die Fase für alle Exemplare, und das Tool meldet das. Schreibgeschützte Teile bleiben unverändert.
 - **Unterbrochene Naht:** An jedem Ende und an beiden Seiten jeder Ecke liegt ein Nahtstück. Die Nahtlänge gilt genau. Der Abstand wird so angepasst, dass es aufgeht, und das Tool meldet den verwendeten Wert. Ist eine Seite für zwei Stücke zu kurz, wird sie durchgehend geschweißt. Jedes Stück ist ein eigenes Teil; Stücke, die sich an einer Ecke treffen, bilden zusammen eines.
 - **Schräge Teile:** Der Winkel zwischen den Flächen darf 25° bis 155° betragen. Das Profil passt sich an.
@@ -69,6 +87,7 @@ Dieser Teil ist noch nicht in Creo getestet. Umbenannte Nähte findet er nicht.
 
 ## Änderungen
 
+- **V3_010:** „Ganze Baugruppe“ schweißt automatisch alle Bauteile einer Baugruppe, die sich berühren.
 - **V3_009:** Naht zwischen Blech und Biegeradius, zwischen Rohr und Platte oder zwei Rohren längs, Ecknaht an Gehrungen.
 - **V3_008:** Nahtzug wird bei mehreren Flächen geschlossen (fehlende Flächen ergänzt, Überstand entfernt), realistische Darstellung mit Raupen, Fase an den Blechen bei V-Nähten.
 - **V3_007:** Fehler beim Öffnen des Dialogs behoben („KN-SHOW-LENGTHS is undefined“).
